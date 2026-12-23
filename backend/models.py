@@ -1,0 +1,176 @@
+import uuid
+from datetime import datetime, timezone
+from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Numeric, Integer, Text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+from database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email = Column(String(255), unique=True, nullable=False)
+    full_name = Column(String(100), nullable=True)
+    password_hash = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    categories = relationship("Category", back_populates="user", cascade="all, delete-orphan")
+    payment_methods = relationship("PaymentMethod", back_populates="user", cascade="all, delete-orphan")
+    transactions = relationship("Transaction", back_populates="user", cascade="all, delete-orphan")
+    budgets = relationship("Budget", back_populates="user", cascade="all, delete-orphan")
+    investments = relationship("Investment", back_populates="user", cascade="all, delete-orphan")
+    investment_transactions = relationship("InvestmentTransaction", back_populates="user", cascade="all, delete-orphan")
+    bill_reminders = relationship("BillReminder", back_populates="user", cascade="all, delete-orphan")
+    savings_goals = relationship("SavingsGoal", back_populates="user", cascade="all, delete-orphan")
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    name = Column(String(50), nullable=False)
+    type = Column(String(15), nullable=False)  # 'income' or 'expense'
+    icon_name = Column(String(50), nullable=True)
+    is_default = Column(Boolean, default=False)
+
+    user = relationship("User", back_populates="categories")
+    transactions = relationship("Transaction", back_populates="category")
+    budgets = relationship("Budget", back_populates="category", cascade="all, delete-orphan")
+
+
+class PaymentMethod(Base):
+    __tablename__ = "payment_methods"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    name = Column(String(50), nullable=False)
+    type = Column(String(20), nullable=True)  # 'cash', 'bank', 'upi', 'card', 'wallet'
+    balance = Column(Numeric(12, 2), nullable=False, default=0)
+
+    user = relationship("User", back_populates="payment_methods")
+    transactions = relationship(
+        "Transaction",
+        foreign_keys="Transaction.payment_method_id",
+        back_populates="payment_method",
+    )
+    incoming_transfers = relationship(
+        "Transaction",
+        foreign_keys="Transaction.to_payment_method_id",
+        back_populates="to_payment_method",
+    )
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    amount = Column(Numeric(12, 2), nullable=False)
+    type = Column(String(15), nullable=False)  # 'income', 'expense', or 'transfer'
+    category_id = Column(UUID(as_uuid=True), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    payment_method_id = Column(UUID(as_uuid=True), ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
+    to_payment_method_id = Column(UUID(as_uuid=True), ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
+    tx_date = Column(DateTime(timezone=True), nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="transactions")
+    category = relationship("Category", back_populates="transactions")
+    payment_method = relationship(
+        "PaymentMethod",
+        foreign_keys=[payment_method_id],
+        back_populates="transactions",
+    )
+    to_payment_method = relationship(
+        "PaymentMethod",
+        foreign_keys=[to_payment_method_id],
+        back_populates="incoming_transfers",
+    )
+
+
+class Budget(Base):
+    __tablename__ = "budgets"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    category_id = Column(UUID(as_uuid=True), ForeignKey("categories.id", ondelete="CASCADE"), nullable=True)
+    limit_amount = Column(Numeric(12, 2), nullable=False)
+    month = Column(Integer, nullable=False)
+    year = Column(Integer, nullable=False)
+
+    user = relationship("User", back_populates="budgets")
+    category = relationship("Category", back_populates="budgets")
+
+
+class Investment(Base):
+    __tablename__ = "investments"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    name = Column(String(100), nullable=False)
+    symbol = Column(String(20), nullable=True)
+    asset_type = Column(String(20), nullable=False)  # stock, mutual_fund, etf, crypto, fd, gold, real_estate, other
+    quantity = Column(Numeric(16, 6), nullable=False, default=0)
+    avg_buy_price = Column(Numeric(14, 2), nullable=False, default=0)
+    current_price = Column(Numeric(14, 2), nullable=False, default=0)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="investments")
+    transactions = relationship("InvestmentTransaction", back_populates="investment", cascade="all, delete-orphan")
+
+
+class InvestmentTransaction(Base):
+    __tablename__ = "investment_transactions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    investment_id = Column(UUID(as_uuid=True), ForeignKey("investments.id", ondelete="CASCADE"), nullable=False)
+    payment_method_id = Column(UUID(as_uuid=True), ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
+    action = Column(String(15), nullable=False)  # 'buy', 'sell', 'dividend'
+    quantity = Column(Numeric(16, 6), nullable=False, default=0)
+    price_per_unit = Column(Numeric(14, 2), nullable=False, default=0)
+    total_amount = Column(Numeric(12, 2), nullable=False)
+    tx_date = Column(DateTime(timezone=True), nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="investment_transactions")
+    investment = relationship("Investment", back_populates="transactions")
+    payment_method = relationship("PaymentMethod")
+
+
+class BillReminder(Base):
+    __tablename__ = "bill_reminders"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    title = Column(String(100), nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
+    due_day = Column(Integer, nullable=False)
+    category_id = Column(UUID(as_uuid=True), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    payment_method_id = Column(UUID(as_uuid=True), ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
+    last_paid_month = Column(Integer, nullable=True)
+    last_paid_year = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="bill_reminders")
+    category = relationship("Category")
+    payment_method = relationship("PaymentMethod")
+
+
+class SavingsGoal(Base):
+    __tablename__ = "savings_goals"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    name = Column(String(100), nullable=False)
+    target_amount = Column(Numeric(12, 2), nullable=False)
+    current_amount = Column(Numeric(12, 2), nullable=False, default=0)
+    target_date = Column(DateTime(timezone=False), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="savings_goals")

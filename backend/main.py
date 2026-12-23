@@ -1,0 +1,62 @@
+from contextlib import asynccontextmanager
+import logging
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from database import async_session_maker, engine
+from routers import accounts, auth, bills, budgets, categories, dashboard, goals, investments, transactions
+from seed import ensure_seed_data
+
+logger = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT 1"))
+        async with async_session_maker() as session:
+            await ensure_seed_data(session)
+        logger.info("Successfully connected to the database and verified seed data")
+    except Exception as e:
+        logger.error(f"Failed to connect to the database: {e}")
+        raise e
+    yield
+    await engine.dispose()
+
+
+app = FastAPI(
+    title="VaravuSelavu API",
+    description="Backend API for VaravuSelavu (வரவு செலவு) — Income, Expense, Transfer & Investments",
+    version="1.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(dashboard.router)
+app.include_router(accounts.router)
+app.include_router(categories.router)
+app.include_router(transactions.router)
+app.include_router(budgets.router)
+app.include_router(bills.router)
+app.include_router(goals.router)
+app.include_router(investments.router)
+
+
+@app.get("/")
+async def root():
+    return {"message": "Welcome to Money Tracker API"}
+
+
+@app.get("/api/v1/health")
+async def health_check():
+    return {"status": "healthy"}

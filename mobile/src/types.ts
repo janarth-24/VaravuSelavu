@@ -1,0 +1,105 @@
+export type TxType = 'income' | 'expense' | 'transfer';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name?: string | null;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+export type AccountType = 'cash' | 'bank' | 'upi' | 'card' | 'wallet';
+export type AssetType = 'stock' | 'mutual_fund' | 'etf' | 'crypto' | 'fd' | 'gold' | 'real_estate' | 'other';
+export type InvestmentAction = 'buy' | 'sell' | 'dividend';
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  balance: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  type: 'income' | 'expense';
+  icon_name?: string;
+}
+
+export interface Transaction {
+  id: string;
+  amount: string;
+  type: TxType;
+  category_id?: string | null;
+  category_name?: string | null;
+  payment_method_id?: string | null;
+  payment_method_name?: string | null;
+  to_payment_method_id?: string | null;
+  to_payment_method_name?: string | null;
+  tx_date: string;
+  notes?: string | null;
+}
+
+export interface Budget {
+  id: string;
+  category_id: string;
+  category_name: string;
+  limit_amount: string;
+  spent_amount: string;
+  month: number;
+  year: number;
+}
+
+export interface Investment {
+  id: string;
+  name: string;
+  symbol?: string | null;
+  asset_type: AssetType;
+  quantity: string;
+  avg_buy_price: string;
+  current_price: string;
+  invested_value: string;
+  current_value: string;
+  unrealized_pnl: string;
+  pnl_percent: number;
+}
+
+export type Period = 'day' | 'week' | 'month' | 'year';
+
+export interface TimelineBucket {
+  label: string;
+  opening_balance: string;
+  income: string;
+  expense: string;
+  transfer: string;
+  net: string;
+  closing_balance: string;
+}
+
+export interface DashboardSummary {
+  period: Period;
+  net_worth: string;
+  total_cash_balance: string;
+  portfolio_value: string;
+  total_invested: string;
+  unrealized_pnl: string;
+  pnl_percent: number;
+  carry_forward_balance: string;
+  monthly_income: string;
+  monthly_expense: string;
+  monthly_net: string;
+  closing_balance: string;
+  timeline: TimelineBucket[];
+  recent_transactions: Transaction[];
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target_amount: string;
+  current_amount: string;
+  created_at: string;
+}

@@ -1,0 +1,25 @@
+# Python / Backend
+backend/venv/
+**/__pycache__/
+*.pyc
+*.pyo
+.env
+*.log
+
+# Node / Web / Mobile
+**/node_modules/
+web/dist/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/android/
+mobile/ios/
+
+# Keys & OS
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.DS_Store
+Thumbs.db

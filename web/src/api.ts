@@ -1,0 +1,193 @@
+import type {
+  Account,
+  AccountType,
+  AssetType,
+  AuthResponse,
+  AuthUser,
+  BillReminder,
+  Budget,
+  Category,
+  DashboardSummary,
+  Investment,
+  InvestmentAction,
+  InvestmentTx,
+  Period,
+  SavingsGoal,
+  Transaction,
+  TxType,
+} from './types';
+
+const BASE = '/api/v1';
+const TOKEN_KEY = 'mt_access_token';
+const USER_KEY = 'mt_user';
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function getStoredUser(): AuthUser | null {
+  const raw = localStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuth(auth: AuthResponse) {
+  localStorage.setItem(TOKEN_KEY, auth.access_token);
+  localStorage.setItem(USER_KEY, JSON.stringify(auth.user));
+}
+
+export function clearAuth() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = getStoredToken();
+  const res = await fetch(`${BASE}${path}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options?.headers || {}),
+    },
+    ...options,
+  });
+  if (!res.ok) {
+    if (res.status === 401) {
+      clearAuth();
+    }
+    let detail = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+export const api = {
+  register: async (data: { email: string; password: string; full_name?: string }) => {
+    const res = await request<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify(data) });
+    saveAuth(res);
+    return res;
+  },
+  login: async (data: { email: string; password: string }) => {
+    const res = await request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(data) });
+    saveAuth(res);
+    return res;
+  },
+  logout: () => clearAuth(),
+  getDashboard: (period: Period = 'month', month?: number, year?: number) => {
+    const params = new URLSearchParams();
+    params.set('period', period);
+    if (month) params.set('month', String(month));
+    if (year) params.set('year', String(year));
+    return request<DashboardSummary>(`/dashboard?${params.toString()}`);
+  },
+
+  listAccounts: () => request<Account[]>('/accounts'),
+  createAccount: (data: { name: string; type: AccountType; balance: number }) =>
+    request<Account>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
+  updateAccount: (id: string, data: { name?: string; type?: AccountType; balance?: number }) =>
+    request<Account>(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteAccount: (id: string) => request<void>(`/accounts/${id}`, { method: 'DELETE' }),
+
+  listCategories: () => request<Category[]>('/categories'),
+  createCategory: (data: { name: string; type: 'income' | 'expense' }) =>
+    request<Category>('/categories', { method: 'POST', body: JSON.stringify(data) }),
+
+  listTransactions: (filters?: {
+    type?: TxType;
+    period?: Period;
+    start_date?: string;
+    end_date?: string;
+    search?: string;
+  }) => {
+    const params = new URLSearchParams();
+    if (filters?.type) params.set('type', filters.type);
+    if (filters?.period) params.set('period', filters.period);
+    if (filters?.start_date) params.set('start_date', filters.start_date);
+    if (filters?.end_date) params.set('end_date', filters.end_date);
+    if (filters?.search) params.set('search', filters.search);
+    const q = params.toString();
+    return request<Transaction[]>(`/transactions${q ? `?${q}` : ''}`);
+  },
+  createTransaction: (data: {
+    amount: number;
+    type: TxType;
+    category_id?: string | null;
+    payment_method_id: string;
+    to_payment_method_id?: string | null;
+    tx_date: string;
+    notes?: string;
+  }) => request<Transaction>('/transactions', { method: 'POST', body: JSON.stringify(data) }),
+  deleteTransaction: (id: string) => request<void>(`/transactions/${id}`, { method: 'DELETE' }),
+
+  listBudgets: (month: number, year: number) =>
+    request<Budget[]>(`/budgets?month=${month}&year=${year}`),
+  upsertBudget: (data: { category_id: string; limit_amount: number; month: number; year: number }) =>
+    request<Budget>('/budgets', { method: 'POST', body: JSON.stringify(data) }),
+  deleteBudget: (id: string) => request<void>(`/budgets/${id}`, { method: 'DELETE' }),
+
+  listInvestments: () => request<Investment[]>('/investments'),
+  createInvestment: (data: {
+    name: string;
+    symbol?: string;
+    asset_type: AssetType;
+    quantity: number;
+    avg_buy_price: number;
+    current_price?: number;
+    returns_amount?: number;
+    payment_method_id?: string | null;
+    notes?: string;
+  }) => request<Investment>('/investments', { method: 'POST', body: JSON.stringify(data) }),
+  updateInvestment: (id: string, data: { current_price?: number; returns_amount?: number; name?: string }) =>
+    request<Investment>(`/investments/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteInvestment: (id: string) => request<void>(`/investments/${id}`, { method: 'DELETE' }),
+
+  listInvestmentTxs: () => request<InvestmentTx[]>('/investments/transactions'),
+  recordInvestmentTx: (data: {
+    investment_id: string;
+    payment_method_id?: string | null;
+    action: InvestmentAction;
+    quantity: number;
+    price_per_unit: number;
+    total_amount?: number;
+    tx_date: string;
+    notes?: string;
+  }) => request<InvestmentTx>('/investments/transactions', { method: 'POST', body: JSON.stringify(data) }),
+
+  listBills: () => request<BillReminder[]>('/bills'),
+  createBill: (data: {
+    title: string;
+    amount: number;
+    due_day: number;
+    category_id?: string | null;
+    payment_method_id?: string | null;
+  }) => request<BillReminder>('/bills', { method: 'POST', body: JSON.stringify(data) }),
+  payBill: (id: string) => request<BillReminder>(`/bills/${id}/pay`, { method: 'POST' }),
+  deleteBill: (id: string) => request<void>(`/bills/${id}`, { method: 'DELETE' }),
+
+  listGoals: () => request<SavingsGoal[]>('/goals'),
+  createGoal: (data: { name: string; target_amount: number; current_amount?: number }) =>
+    request<SavingsGoal>('/goals', { method: 'POST', body: JSON.stringify(data) }),
+  contributeGoal: (id: string, data: { amount: number; payment_method_id?: string | null }) =>
+    request<SavingsGoal>(`/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteGoal: (id: string) => request<void>(`/goals/${id}`, { method: 'DELETE' }),
+};
+
+export function fmtMoney(val: string | number | undefined | null): string {
+  const num = Number(val ?? 0);
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(num) ? num : 0);
+}
