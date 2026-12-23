@@ -17,7 +17,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { api, fmtMoney, restoreSession } from './src/api';
+import { api, CloudSyncConfig, fmtMoney, restoreSession } from './src/api';
 import type {
   Account,
   AccountType,
@@ -77,6 +77,9 @@ export default function App() {
   const [goalContribTarget, setGoalContribTarget] = useState<SavingsGoal | null>(null);
   const [tradeTarget, setTradeTarget] = useState<Investment | null>(null);
   const [returnsTarget, setReturnsTarget] = useState<Investment | null>(null);
+  const [cloudCfg, setCloudCfg] = useState<CloudSyncConfig | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [showCloudModal, setShowCloudModal] = useState(false);
 
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -123,6 +126,7 @@ export default function App() {
       }
       setRestoring(false);
     });
+    api.getCloudSyncStatus().then(setCloudCfg);
   }, []);
 
   useEffect(() => {
@@ -644,6 +648,60 @@ export default function App() {
                 )}
 
                 <View style={[styles.card, { marginTop: 14 }]}>
+                  <Text style={styles.label}>Website Cloud Sync</Text>
+                  <Text style={[styles.muted, { marginTop: 4 }]}>
+                    {cloudCfg
+                      ? `Linked: ${cloudCfg.email}${cloudCfg.lastSyncAt ? ` · Last synced ${new Date(cloudCfg.lastSyncAt).toLocaleString()}` : ''}`
+                      : 'Offline only. Link your Website account to sync accounts, transactions, investments & goals.'}
+                  </Text>
+                  <View style={[styles.actionRow, { marginTop: 12 }]}>
+                    {cloudCfg ? (
+                      <>
+                        <Pressable
+                          style={styles.primaryBtn}
+                          disabled={syncing}
+                          onPress={async () => {
+                            setSyncing(true);
+                            try {
+                              const res = await api.syncWithCloud();
+                              const updated = await api.getCloudSyncStatus();
+                              setCloudCfg(updated);
+                              await loadAll();
+                              Alert.alert(
+                                'Sync Complete',
+                                `Uploaded ${res.pushed} item(s) and downloaded ${res.pulled} item(s).`
+                              );
+                            } catch (e: unknown) {
+                              const msg = e instanceof Error ? e.message : 'Sync failed';
+                              Alert.alert('Sync Failed', msg);
+                              const updated = await api.getCloudSyncStatus();
+                              setCloudCfg(updated);
+                            } finally {
+                              setSyncing(false);
+                            }
+                          }}
+                        >
+                          <Text style={styles.primaryBtnText}>{syncing ? 'Syncing...' : 'Sync Now'}</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.secondaryBtn}
+                          onPress={async () => {
+                            await api.disconnectCloudSync();
+                            setCloudCfg(null);
+                          }}
+                        >
+                          <Text style={styles.secondaryBtnText}>Unlink</Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <Pressable style={styles.primaryBtn} onPress={() => setShowCloudModal(true)}>
+                        <Text style={styles.primaryBtnText}>Sync with Website</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+
+                <View style={[styles.card, { marginTop: 14 }]}>
                   <Text style={styles.label}>{user.full_name || user.email}</Text>
                   <Text style={[styles.muted, { marginTop: 4 }]}>
                     Offline Profile · Always Signed In ({user.email})
@@ -789,8 +847,123 @@ export default function App() {
             }}
           />
         )}
+
+        {showCloudModal && (
+          <CloudSyncModal
+            defaultName={user.full_name || ''}
+            onClose={() => setShowCloudModal(false)}
+            onSynced={async (res) => {
+              setShowCloudModal(false);
+              const updated = await api.getCloudSyncStatus();
+              setCloudCfg(updated);
+              await loadAll();
+              Alert.alert(
+                'Website Sync Complete',
+                `Uploaded ${res.pushed} item(s) and downloaded ${res.pulled} item(s).`
+              );
+            }}
+          />
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
+  );
+}
+
+function CloudSyncModal({
+  defaultName,
+  onClose,
+  onSynced,
+}: {
+  defaultName: string;
+  onClose: () => void;
+  onSynced: (res: { pushed: number; pulled: number; lastSyncAt: string }) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState(defaultName);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit() {
+    if (!email.trim() || !password) {
+      setErr('Please enter your Website email and password');
+      return;
+    }
+    setErr(null);
+    setBusy(true);
+    try {
+      const res = await api.connectCloudAndSync({
+        email: email.trim(),
+        password,
+        fullName: fullName.trim() || undefined,
+        mode,
+      });
+      await onSynced(res);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Unable to sync with website');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>Sync with Website</Text>
+          <Text style={[styles.muted, { marginTop: 4, marginBottom: 12 }]}>
+            Sign in (or create) your Website account once to sync all offline data with varavu-selavu-sigma.vercel.app.
+          </Text>
+          <View style={styles.pillRow}>
+            <Pressable style={[styles.pill, mode === 'login' && styles.pillActive]} onPress={() => setMode('login')}>
+              <Text style={[styles.pillText, mode === 'login' && styles.pillTextActive]}>SIGN IN</Text>
+            </Pressable>
+            <Pressable style={[styles.pill, mode === 'register' && styles.pillActive]} onPress={() => setMode('register')}>
+              <Text style={[styles.pillText, mode === 'register' && styles.pillTextActive]}>CREATE ACCOUNT</Text>
+            </Pressable>
+          </View>
+          {err && (
+            <View style={[styles.errorBanner, { marginHorizontal: 0, marginBottom: 10 }]}>
+              <Text style={styles.errorText}>{err}</Text>
+            </View>
+          )}
+          {mode === 'register' && (
+            <TextInput
+              style={[styles.input, { marginBottom: 10 }]}
+              placeholder="Full Name (optional)"
+              placeholderTextColor="#64748b"
+              value={fullName}
+              onChangeText={setFullName}
+            />
+          )}
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Website Login ID / Email"
+            placeholderTextColor="#64748b"
+            autoCapitalize="none"
+            value={email}
+            onChangeText={setEmail}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 14 }]}
+            placeholder="Password"
+            placeholderTextColor="#64748b"
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+          />
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={submit} disabled={busy}>
+              <Text style={styles.primaryBtnText}>{busy ? 'Syncing...' : 'Connect & Sync'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 

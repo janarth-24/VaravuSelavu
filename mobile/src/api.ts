@@ -20,6 +20,25 @@ import type {
 const DB_KEY = 'vs_offline_db_v1';
 const SESSION_KEY = 'vs_offline_session_v1';
 const SIGNED_OUT_KEY = 'vs_offline_signed_out_v1';
+const CLOUD_CFG_KEY = 'vs_cloud_sync_cfg_v1';
+const CLOUD_MAP_KEY = 'vs_cloud_sync_map_v1';
+const DEFAULT_CLOUD_URL = 'https://money-tracker-api-ir5s.onrender.com';
+
+export interface CloudSyncConfig {
+  email: string;
+  token: string;
+  apiUrl: string;
+  lastSyncAt?: string;
+}
+
+interface SyncIdMap {
+  accounts: Record<string, string>;
+  categories: Record<string, string>;
+  transactions: Record<string, string>;
+  investments: Record<string, string>;
+  budgets: Record<string, string>;
+  goals: Record<string, string>;
+}
 
 interface StoredUser extends AuthUser {
   password: string;
@@ -852,6 +871,388 @@ export const api = {
     const db = await loadDB();
     db.goals = db.goals.filter((g) => !(g.id === id && g.user_id === userId));
     await saveDB(db);
+  },
+
+  getCloudSyncStatus: async (): Promise<CloudSyncConfig | null> => {
+    try {
+      const raw = await AsyncStorage.getItem(CLOUD_CFG_KEY);
+      return raw ? (JSON.parse(raw) as CloudSyncConfig) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  disconnectCloudSync: async (): Promise<void> => {
+    await AsyncStorage.removeItem(CLOUD_CFG_KEY);
+  },
+
+  connectCloudAndSync: async (opts: {
+    email: string;
+    password: string;
+    fullName?: string;
+    mode: 'login' | 'register';
+    apiUrl?: string;
+  }): Promise<{ pushed: number; pulled: number; lastSyncAt: string }> => {
+    const base = (opts.apiUrl?.trim() || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+    const endpoint = opts.mode === 'register' ? '/api/v1/auth/register' : '/api/v1/auth/login';
+    const res = await fetch(`${base}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: opts.email.trim().toLowerCase(),
+        password: opts.password,
+        ...(opts.mode === 'register' && opts.fullName ? { full_name: opts.fullName.trim() } : {}),
+      }),
+    });
+    if (!res.ok) {
+      let msg = `Cloud login failed (${res.status})`;
+      try {
+        const b = await res.json();
+        if (b?.detail) msg = typeof b.detail === 'string' ? b.detail : JSON.stringify(b.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    const auth = (await res.json()) as AuthResponse;
+    const cfg: CloudSyncConfig = {
+      email: auth.user.email,
+      token: auth.access_token,
+      apiUrl: base,
+    };
+    await AsyncStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg));
+    return api.syncWithCloud();
+  },
+
+  syncWithCloud: async (): Promise<{ pushed: number; pulled: number; lastSyncAt: string }> => {
+    const userId = requireUserId();
+    const rawCfg = await AsyncStorage.getItem(CLOUD_CFG_KEY);
+    if (!rawCfg) {
+      throw new Error('Please link your Website account first');
+    }
+    const cfg = JSON.parse(rawCfg) as CloudSyncConfig;
+    const base = (cfg.apiUrl || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+
+    async function cloudReq<T>(path: string, init?: RequestInit): Promise<T> {
+      const r = await fetch(`${base}/api/v1${path}`, {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.token}`,
+          ...(init?.headers || {}),
+        },
+        ...init,
+      });
+      if (!r.ok) {
+        if (r.status === 401) {
+          await AsyncStorage.removeItem(CLOUD_CFG_KEY);
+          throw new Error('Website session expired. Please sign in again.');
+        }
+        let msg = `Sync error (${r.status})`;
+        try {
+          const b = await r.json();
+          if (b?.detail) msg = typeof b.detail === 'string' ? b.detail : JSON.stringify(b.detail);
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      if (r.status === 204) return undefined as T;
+      return r.json();
+    }
+
+    const mapKey = `${CLOUD_MAP_KEY}_${userId}_${cfg.email}`;
+    let syncMap: SyncIdMap = {
+      accounts: {},
+      categories: {},
+      transactions: {},
+      investments: {},
+      budgets: {},
+      goals: {},
+    };
+    try {
+      const rawMap = await AsyncStorage.getItem(mapKey);
+      if (rawMap) syncMap = { ...syncMap, ...JSON.parse(rawMap) };
+    } catch {
+      // ignore
+    }
+
+    const db = await loadDB();
+    let pushed = 0;
+    let pulled = 0;
+
+    // 1. Fetch existing cloud state
+    const now = new Date();
+    const curMonth = now.getMonth() + 1;
+    const curYear = now.getFullYear();
+    const [cloudAccs, cloudCats, cloudTxs, cloudInvs, cloudBudgets, cloudGoals] = await Promise.all([
+      cloudReq<Account[]>('/accounts'),
+      cloudReq<Category[]>('/categories'),
+      cloudReq<Transaction[]>('/transactions'),
+      cloudReq<Investment[]>('/investments'),
+      cloudReq<Budget[]>(`/budgets?month=${curMonth}&year=${curYear}`),
+      cloudReq<SavingsGoal[]>('/goals'),
+    ]);
+
+    // 2. Map/Push Accounts
+    const localAccs = db.accounts.filter((a) => a.user_id === userId);
+    for (const acc of localAccs) {
+      let cloudId = syncMap.accounts[acc.id];
+      if (!cloudId) {
+        const match = cloudAccs.find(
+          (ca) => ca.name.trim().toLowerCase() === acc.name.trim().toLowerCase() && ca.type === acc.type
+        );
+        if (match) {
+          cloudId = match.id;
+          syncMap.accounts[acc.id] = cloudId;
+        } else {
+          const created = await cloudReq<Account>('/accounts', {
+            method: 'POST',
+            body: JSON.stringify({ name: acc.name, type: acc.type, balance: acc.balance }),
+          });
+          cloudId = created.id;
+          syncMap.accounts[acc.id] = cloudId;
+          cloudAccs.push(created);
+          pushed++;
+        }
+      }
+    }
+
+    // 3. Map/Push Categories
+    const localCats = db.categories.filter((c) => c.user_id === userId);
+    for (const cat of localCats) {
+      let cloudId = syncMap.categories[cat.id];
+      if (!cloudId) {
+        const match = cloudCats.find(
+          (cc) => cc.name.trim().toLowerCase() === cat.name.trim().toLowerCase() && cc.type === cat.type
+        );
+        if (match) {
+          cloudId = match.id;
+          syncMap.categories[cat.id] = cloudId;
+        } else {
+          const created = await cloudReq<Category>('/categories', {
+            method: 'POST',
+            body: JSON.stringify({ name: cat.name, type: cat.type }),
+          });
+          cloudId = created.id;
+          syncMap.categories[cat.id] = cloudId;
+          cloudCats.push(created);
+          pushed++;
+        }
+      }
+    }
+
+    // 4. Push unsynced Transactions
+    const localTxs = db.transactions
+      .filter((t) => t.user_id === userId)
+      .sort((a, b) => new Date(a.tx_date).getTime() - new Date(b.tx_date).getTime());
+    for (const tx of localTxs) {
+      if (syncMap.transactions[tx.id]) continue;
+      const cloudPmId = tx.payment_method_id ? syncMap.accounts[tx.payment_method_id] : undefined;
+      if (!cloudPmId) continue;
+      const cloudToPmId = tx.to_payment_method_id ? syncMap.accounts[tx.to_payment_method_id] || null : null;
+      const cloudCatId = tx.category_id ? syncMap.categories[tx.category_id] || null : null;
+      const created = await cloudReq<Transaction>('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: tx.amount,
+          type: tx.type,
+          category_id: cloudCatId,
+          payment_method_id: cloudPmId,
+          to_payment_method_id: cloudToPmId,
+          tx_date: tx.tx_date,
+          notes: tx.notes || undefined,
+        }),
+      });
+      syncMap.transactions[tx.id] = created.id;
+      pushed++;
+    }
+
+    // Keep exact local account balances synced to cloud if any new txs were pushed
+    if (pushed > 0) {
+      for (const acc of localAccs) {
+        const cloudId = syncMap.accounts[acc.id];
+        if (cloudId) {
+          await cloudReq<Account>(`/accounts/${cloudId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ balance: acc.balance }),
+          });
+        }
+      }
+    }
+
+    // 5. Push unsynced Investments
+    const localInvs = db.investments.filter((i) => i.user_id === userId);
+    for (const inv of localInvs) {
+      if (syncMap.investments[inv.id]) continue;
+      const created = await cloudReq<Investment>('/investments', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: inv.name,
+          symbol: inv.symbol || undefined,
+          asset_type: inv.asset_type,
+          quantity: inv.quantity,
+          avg_buy_price: inv.avg_buy_price,
+          current_price: inv.current_price,
+        }),
+      });
+      syncMap.investments[inv.id] = created.id;
+      pushed++;
+    }
+
+    // 6. Push unsynced Budgets
+    const localBudgets = db.budgets.filter((b) => b.user_id === userId);
+    for (const b of localBudgets) {
+      if (syncMap.budgets[b.id]) continue;
+      const cloudCatId = syncMap.categories[b.category_id];
+      if (!cloudCatId) continue;
+      const created = await cloudReq<Budget>('/budgets', {
+        method: 'POST',
+        body: JSON.stringify({
+          category_id: cloudCatId,
+          limit_amount: b.limit_amount,
+          month: b.month,
+          year: b.year,
+        }),
+      });
+      syncMap.budgets[b.id] = created.id;
+      pushed++;
+    }
+
+    // 7. Push unsynced Goals
+    const localGoals = db.goals.filter((g) => g.user_id === userId);
+    for (const g of localGoals) {
+      if (syncMap.goals[g.id]) continue;
+      const created = await cloudReq<SavingsGoal>('/goals', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: g.name,
+          target_amount: g.target_amount,
+          current_amount: g.current_amount,
+        }),
+      });
+      syncMap.goals[g.id] = created.id;
+      pushed++;
+    }
+
+    // 8. Pull any new Cloud items back to local OfflineDB
+    const reverseMap = (m: Record<string, string>) => {
+      const r: Record<string, string> = {};
+      for (const [k, v] of Object.entries(m)) r[v] = k;
+      return r;
+    };
+
+    const revAccs = reverseMap(syncMap.accounts);
+    for (const ca of cloudAccs) {
+      if (!revAccs[ca.id]) {
+        const localId = uid();
+        db.accounts.push({
+          id: localId,
+          user_id: userId,
+          name: ca.name,
+          type: ca.type,
+          balance: Number(ca.balance),
+        });
+        syncMap.accounts[localId] = ca.id;
+        revAccs[ca.id] = localId;
+        pulled++;
+      } else if (pushed === 0) {
+        // Pull updated cloud balance when nothing new was pushed from phone
+        const localAcc = db.accounts.find((a) => a.id === revAccs[ca.id] && a.user_id === userId);
+        if (localAcc) localAcc.balance = Number(ca.balance);
+      }
+    }
+
+    const revCats = reverseMap(syncMap.categories);
+    for (const cc of cloudCats) {
+      if (!revCats[cc.id]) {
+        const localId = uid();
+        db.categories.push({ id: localId, user_id: userId, name: cc.name, type: cc.type });
+        syncMap.categories[localId] = cc.id;
+        revCats[cc.id] = localId;
+        pulled++;
+      }
+    }
+
+    const revTxs = reverseMap(syncMap.transactions);
+    for (const ct of cloudTxs) {
+      if (!revTxs[ct.id]) {
+        const localId = uid();
+        db.transactions.push({
+          id: localId,
+          user_id: userId,
+          amount: Number(ct.amount),
+          type: ct.type,
+          category_id: ct.category_id ? revCats[ct.category_id] || null : null,
+          payment_method_id: ct.payment_method_id ? revAccs[ct.payment_method_id] || null : null,
+          to_payment_method_id: ct.to_payment_method_id ? revAccs[ct.to_payment_method_id] || null : null,
+          tx_date: ct.tx_date,
+          notes: ct.notes || null,
+        });
+        syncMap.transactions[localId] = ct.id;
+        pulled++;
+      }
+    }
+
+    const revInvs = reverseMap(syncMap.investments);
+    for (const ci of cloudInvs) {
+      if (!revInvs[ci.id]) {
+        const localId = uid();
+        db.investments.push({
+          id: localId,
+          user_id: userId,
+          name: ci.name,
+          symbol: ci.symbol || null,
+          asset_type: ci.asset_type,
+          quantity: Number(ci.quantity),
+          avg_buy_price: Number(ci.avg_buy_price),
+          current_price: Number(ci.current_price),
+          created_at: new Date().toISOString(),
+        });
+        syncMap.investments[localId] = ci.id;
+        pulled++;
+      }
+    }
+
+    const revBudgets = reverseMap(syncMap.budgets);
+    for (const cb of cloudBudgets) {
+      if (!revBudgets[cb.id] && revCats[cb.category_id]) {
+        const localId = uid();
+        db.budgets.push({
+          id: localId,
+          user_id: userId,
+          category_id: revCats[cb.category_id],
+          limit_amount: Number(cb.limit_amount),
+          month: cb.month,
+          year: cb.year,
+        });
+        syncMap.budgets[localId] = cb.id;
+        pulled++;
+      }
+    }
+
+    const revGoals = reverseMap(syncMap.goals);
+    for (const cg of cloudGoals) {
+      if (!revGoals[cg.id]) {
+        const localId = uid();
+        db.goals.push({
+          id: localId,
+          user_id: userId,
+          name: cg.name,
+          target_amount: Number(cg.target_amount),
+          current_amount: Number(cg.current_amount),
+          created_at: cg.created_at,
+        });
+        syncMap.goals[localId] = cg.id;
+        pulled++;
+      }
+    }
+
+    await saveDB(db);
+    await AsyncStorage.setItem(mapKey, JSON.stringify(syncMap));
+    const lastSyncAt = new Date().toISOString();
+    cfg.lastSyncAt = lastSyncAt;
+    await AsyncStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg));
+    return { pushed, pulled, lastSyncAt };
   },
 };
 
