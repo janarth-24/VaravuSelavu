@@ -17,7 +17,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { api, fmtMoney, getApiBaseUrl, restoreSession, setApiBaseUrl } from './src/api';
+import { api, fmtMoney, restoreSession } from './src/api';
 import type {
   Account,
   AccountType,
@@ -77,8 +77,6 @@ export default function App() {
   const [goalContribTarget, setGoalContribTarget] = useState<SavingsGoal | null>(null);
   const [tradeTarget, setTradeTarget] = useState<Investment | null>(null);
   const [returnsTarget, setReturnsTarget] = useState<Investment | null>(null);
-  const [showAdvancedServer, setShowAdvancedServer] = useState(false);
-  const [apiInput, setApiInput] = useState(getApiBaseUrl());
 
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -90,7 +88,7 @@ export default function App() {
     setError(null);
     try {
       const [dash, accs, cats, txs, invs, bdgs, gls] = await Promise.all([
-        api.getDashboard(period, month, year),
+        api.getDashboard(period),
         api.listAccounts(),
         api.listCategories(),
         api.listTransactions({
@@ -111,7 +109,7 @@ export default function App() {
       setBudgets(bdgs);
       setGoals(gls);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Unable to reach Money Tracker server');
+      setError(e instanceof Error ? e.message : 'Unable to load offline data');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -122,7 +120,6 @@ export default function App() {
     restoreSession().then((savedUser) => {
       if (savedUser) {
         setUser(savedUser);
-        setApiInput(getApiBaseUrl());
       }
       setRestoring(false);
     });
@@ -684,38 +681,7 @@ export default function App() {
                     >
                       <Text style={styles.dangerBtnText}>Sign Out</Text>
                     </Pressable>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() => setShowAdvancedServer((v) => !v)}
-                    >
-                      <Text style={styles.secondaryBtnText}>
-                        {showAdvancedServer ? 'Hide Server Settings' : 'Server Settings'}
-                      </Text>
-                    </Pressable>
                   </View>
-
-                  {showAdvancedServer && (
-                    <View style={{ marginTop: 12 }}>
-                      <Text style={styles.muted}>
-                        Backend Server URL (used to sync your data with your PC/server):
-                      </Text>
-                      <TextInput
-                        style={[styles.input, { marginTop: 8 }]}
-                        value={apiInput}
-                        onChangeText={setApiInput}
-                        autoCapitalize="none"
-                      />
-                      <Pressable
-                        style={[styles.secondaryBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
-                        onPress={async () => {
-                          await setApiBaseUrl(apiInput);
-                          loadAll();
-                        }}
-                      >
-                        <Text style={styles.secondaryBtnText}>Save &amp; Reconnect</Text>
-                      </Pressable>
-                    </View>
-                  )}
                 </View>
               </>
             )}
