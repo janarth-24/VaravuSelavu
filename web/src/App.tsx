@@ -234,11 +234,6 @@ export default function App() {
 
             {dashboard && (
               <>
-                <DailyReminderBanner
-                  transactions={transactions}
-                  onAddTransaction={() => setShowTxModal(true)}
-                />
-
                 <div className="grid-4">
                   <div className="card">
                     <div className="stat-label">
@@ -735,6 +730,11 @@ export default function App() {
               </div>
             </div>
 
+            <DailyReminderBanner
+              transactions={transactions}
+              onAddTransaction={() => setShowTxModal(true)}
+            />
+
             <div className="card" style={{ marginBottom: 20 }}>
               <h3 style={{ marginBottom: 12, fontSize: '1.05rem' }}>Savings Goals</h3>
               {goals.length === 0 ? (
@@ -777,6 +777,11 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            <DailyReminderBanner
+              transactions={transactions}
+              onAddTransaction={() => setShowTxModal(true)}
+            />
 
             <div className="card" style={{ marginBottom: 20 }}>
               <h3 style={{ marginBottom: 12, fontSize: '1.05rem' }}>Monthly Bill Reminders</h3>

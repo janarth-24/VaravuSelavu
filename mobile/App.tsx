@@ -254,32 +254,6 @@ export default function App() {
                   ))}
                 </View>
 
-                <View style={[styles.card, { borderColor: '#f59e0b' }]}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flex: 1, marginRight: 10 }}>
-                      <Text style={{ color: '#f59e0b', fontWeight: '700', fontSize: 14 }}>Daily Reminder</Text>
-                      <Text style={styles.muted}>
-                        {transactions.some(
-                          (tx) => new Date(tx.tx_date).toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10)
-                        )
-                          ? "Today's transactions are up to date."
-                          : "You haven't updated any transactions today."}
-                      </Text>
-                    </View>
-                    <Pressable style={styles.primaryBtn} onPress={() => setShowTxModal(true)}>
-                      <Text style={styles.primaryBtnText}>+ Update</Text>
-                    </Pressable>
-                  </View>
-                  <Pressable
-                    style={[styles.secondaryBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
-                    onPress={toggleDailyNotification}
-                  >
-                    <Text style={styles.secondaryBtnText}>
-                      {dailyAlertOn ? '9 PM Daily Alert: ON' : 'Enable 9 PM Phone Alert'}
-                    </Text>
-                  </Pressable>
-                </View>
-
                 <View style={styles.card}>
                   <Text style={styles.label}>Net Worth</Text>
                   <Text style={styles.bigValue}>{fmtMoney(dashboard.net_worth)}</Text>
@@ -675,6 +649,11 @@ export default function App() {
                     Offline Profile · Always Signed In ({user.email})
                   </Text>
                   <View style={[styles.actionRow, { marginTop: 12 }]}>
+                    <Pressable style={styles.secondaryBtn} onPress={toggleDailyNotification}>
+                      <Text style={styles.secondaryBtnText}>
+                        {dailyAlertOn ? '9 PM Daily Alert: ON' : 'Enable 9 PM Alert'}
+                      </Text>
+                    </Pressable>
                     <Pressable
                       style={styles.secondaryBtn}
                       onPress={() =>
