@@ -17,7 +17,7 @@ import type {
   TxType,
 } from './types';
 
-let baseUrl = Platform.OS === 'android' ? 'http://192.168.1.108:8000/api/v1' : 'http://127.0.0.1:8000/api/v1';
+let baseUrl = 'https://money-tracker-api-ir5s.onrender.com/api/v1';
 let authToken: string | null = null;
 
 const TOKEN_KEY = 'mt_access_token';
