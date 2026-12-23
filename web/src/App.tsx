@@ -16,7 +16,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { api, fmtMoney, getStoredToken, getStoredUser } from './api';
+import { API_BASE, api, fmtMoney, getStoredToken, getStoredUser } from './api';
 import type {
   Account,
   AccountType,
@@ -418,7 +418,7 @@ export default function App() {
                 <a
                   className="btn btn-secondary"
                   style={{ textDecoration: 'none' }}
-                  href={`/api/v1/transactions/export/csv?${new URLSearchParams({
+                  href={`${API_BASE}/transactions/export/csv?${new URLSearchParams({
                     token: getStoredToken() || '',
                     ...(txFilter !== 'all' ? { type: txFilter } : {}),
                     ...(txPeriod !== 'all' ? { period: txPeriod } : {}),
@@ -515,7 +515,7 @@ export default function App() {
                 <a
                   className="btn btn-secondary"
                   style={{ textDecoration: 'none' }}
-                  href={`/api/v1/investments/export/csv?${new URLSearchParams({
+                  href={`${API_BASE}/investments/export/csv?${new URLSearchParams({
                     token: getStoredToken() || '',
                   }).toString()}`}
                   download="money-tracker-investments.csv"

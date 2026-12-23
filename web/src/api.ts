@@ -17,7 +17,7 @@ import type {
   TxType,
 } from './types';
 
-const BASE = '/api/v1';
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '') + '/api/v1';
 const TOKEN_KEY = 'mt_access_token';
 const USER_KEY = 'mt_user';
 
@@ -47,7 +47,7 @@ export function clearAuth() {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const token = getStoredToken();
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
