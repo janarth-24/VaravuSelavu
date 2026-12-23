@@ -19,6 +19,7 @@ import type {
 
 const DB_KEY = 'vs_offline_db_v1';
 const SESSION_KEY = 'vs_offline_session_v1';
+const SIGNED_OUT_KEY = 'vs_offline_signed_out_v1';
 
 interface StoredUser extends AuthUser {
   password: string;
@@ -237,6 +238,17 @@ export async function restoreSession(): Promise<AuthUser | null> {
       currentUserId = user.id;
       return user;
     }
+    const signedOut = await AsyncStorage.getItem(SIGNED_OUT_KEY);
+    if (!signedOut) {
+      const db = await loadDB();
+      if (db.users.length === 1) {
+        const u = db.users[0];
+        const publicUser: AuthUser = { id: u.id, email: u.email, full_name: u.full_name };
+        currentUserId = publicUser.id;
+        await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
+        return publicUser;
+      }
+    }
   } catch {
     // ignore
   }
@@ -244,6 +256,41 @@ export async function restoreSession(): Promise<AuthUser | null> {
 }
 
 export const api = {
+  quickSetup: async (fullName: string, email?: string): Promise<AuthResponse> => {
+    const cleanName = fullName.trim();
+    if (!cleanName) {
+      throw new Error('Please enter your name to continue');
+    }
+    const db = await loadDB();
+    const loginId = (email?.trim() || cleanName.replace(/\s+/g, '.').toLowerCase()).toLowerCase();
+    const existing = db.users.find((u) => u.email === loginId);
+    if (existing) {
+      const publicUser: AuthUser = { id: existing.id, email: existing.email, full_name: existing.full_name || cleanName };
+      currentUserId = publicUser.id;
+      await AsyncStorage.removeItem(SIGNED_OUT_KEY);
+      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
+      return { access_token: 'offline-local', token_type: 'bearer', user: publicUser };
+    }
+    const newUser: StoredUser = {
+      id: uid(),
+      email: loginId,
+      full_name: cleanName,
+      password: '',
+    };
+    db.users.push(newUser);
+    for (const c of DEFAULT_CATEGORIES) {
+      db.categories.push({ id: uid(), user_id: newUser.id, name: c.name, type: c.type });
+    }
+    for (const a of DEFAULT_ACCOUNTS) {
+      db.accounts.push({ id: uid(), user_id: newUser.id, name: a.name, type: a.type, balance: a.balance });
+    }
+    await saveDB(db);
+    const publicUser: AuthUser = { id: newUser.id, email: newUser.email, full_name: newUser.full_name };
+    currentUserId = publicUser.id;
+    await AsyncStorage.removeItem(SIGNED_OUT_KEY);
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
+    return { access_token: 'offline-local', token_type: 'bearer', user: publicUser };
+  },
   register: async (data: { email: string; password: string; full_name?: string }): Promise<AuthResponse> => {
     const db = await loadDB();
     const loginId = data.email.trim().toLowerCase();
@@ -266,6 +313,7 @@ export const api = {
     await saveDB(db);
     const publicUser: AuthUser = { id: newUser.id, email: newUser.email, full_name: newUser.full_name };
     currentUserId = publicUser.id;
+    await AsyncStorage.removeItem(SIGNED_OUT_KEY);
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
     return { access_token: 'offline-local', token_type: 'bearer', user: publicUser };
   },
@@ -279,12 +327,14 @@ export const api = {
     }
     const publicUser: AuthUser = { id: user.id, email: user.email, full_name: user.full_name };
     currentUserId = publicUser.id;
+    await AsyncStorage.removeItem(SIGNED_OUT_KEY);
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
     return { access_token: 'offline-local', token_type: 'bearer', user: publicUser };
   },
 
   logout: async () => {
     currentUserId = null;
+    await AsyncStorage.setItem(SIGNED_OUT_KEY, '1');
     await AsyncStorage.removeItem(SESSION_KEY);
   },
 

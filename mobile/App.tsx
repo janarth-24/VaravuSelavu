@@ -670,16 +670,28 @@ export default function App() {
                 )}
 
                 <View style={[styles.card, { marginTop: 14 }]}>
-                  <Text style={styles.label}>Signed in as {user.full_name || user.email}</Text>
+                  <Text style={styles.label}>{user.full_name || user.email}</Text>
+                  <Text style={[styles.muted, { marginTop: 4 }]}>
+                    Offline Profile · Always Signed In ({user.email})
+                  </Text>
                   <View style={[styles.actionRow, { marginTop: 12 }]}>
                     <Pressable
-                      style={styles.dangerBtn}
-                      onPress={async () => {
-                        await api.logout();
-                        setUser(null);
-                      }}
+                      style={styles.secondaryBtn}
+                      onPress={() =>
+                        Alert.alert('Switch Profile', 'Sign out to switch or create another local profile?', [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Sign Out',
+                            style: 'destructive',
+                            onPress: async () => {
+                              await api.logout();
+                              setUser(null);
+                            },
+                          },
+                        ])
+                      }
                     >
-                      <Text style={styles.dangerBtnText}>Sign Out</Text>
+                      <Text style={styles.secondaryBtnText}>Switch / Sign Out</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -804,7 +816,7 @@ export default function App() {
 }
 
 function MobileAuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => void }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'quick' | 'login' | 'register'>('quick');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -812,14 +824,24 @@ function MobileAuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUse
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    if (!email.trim() || !password) return;
     setErr(null);
+    if (mode === 'quick') {
+      if (!fullName.trim()) {
+        setErr('Please enter your name');
+        return;
+      }
+    } else if (!email.trim() || !password) {
+      setErr('Please enter Login ID and password');
+      return;
+    }
     setBusy(true);
     try {
       const res =
-        mode === 'login'
-          ? await api.login({ email: email.trim(), password })
-          : await api.register({ email: email.trim(), password, full_name: fullName.trim() || undefined });
+        mode === 'quick'
+          ? await api.quickSetup(fullName.trim(), email.trim() || undefined)
+          : mode === 'login'
+            ? await api.login({ email: email.trim(), password })
+            : await api.register({ email: email.trim(), password, full_name: fullName.trim() || undefined });
       onAuthenticated(res.user);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Authentication failed');
@@ -836,23 +858,31 @@ function MobileAuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUse
             source={require('./assets/icon.png')}
             style={{ width: 46, height: 46, borderRadius: 12 }}
           />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.headerTitle}>VaravuSelavu</Text>
-            <Text style={styles.headerSub}>வரவு செலவு · Sign in to your account</Text>
+            <Text style={styles.headerSub}>
+              {mode === 'quick' ? 'வரவு செலவு · One-Time Login' : 'வரவு செலவு · Local Profile'}
+            </Text>
           </View>
         </View>
 
-        <View style={styles.pillRow}>
-          <Pressable style={[styles.pill, mode === 'login' && styles.pillActive]} onPress={() => setMode('login')}>
-            <Text style={[styles.pillText, mode === 'login' && styles.pillTextActive]}>SIGN IN</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.pill, mode === 'register' && styles.pillActive]}
-            onPress={() => setMode('register')}
-          >
-            <Text style={[styles.pillText, mode === 'register' && styles.pillTextActive]}>CREATE ACCOUNT</Text>
-          </Pressable>
-        </View>
+        {mode === 'quick' ? (
+          <Text style={[styles.muted, { marginBottom: 14 }]}>
+            Enter your name once to start. You will stay signed in offline on this phone.
+          </Text>
+        ) : (
+          <View style={styles.pillRow}>
+            <Pressable style={[styles.pill, mode === 'login' && styles.pillActive]} onPress={() => setMode('login')}>
+              <Text style={[styles.pillText, mode === 'login' && styles.pillTextActive]}>SIGN IN</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.pill, mode === 'register' && styles.pillActive]}
+              onPress={() => setMode('register')}
+            >
+              <Text style={[styles.pillText, mode === 'register' && styles.pillTextActive]}>CREATE ACCOUNT</Text>
+            </Pressable>
+          </View>
+        )}
 
         {err && (
           <View style={[styles.errorBanner, { marginHorizontal: 0, marginBottom: 10 }]}>
@@ -860,33 +890,49 @@ function MobileAuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUse
           </View>
         )}
 
-        {mode === 'register' && (
+        {(mode === 'quick' || mode === 'register') && (
           <TextInput
             style={[styles.input, { marginBottom: 10 }]}
-            placeholder="Full Name (optional)"
+            placeholder={mode === 'quick' ? 'Your Name (e.g. Janarthanan)' : 'Full Name (optional)'}
             placeholderTextColor="#64748b"
             value={fullName}
             onChangeText={setFullName}
           />
         )}
         <TextInput
-          style={[styles.input, { marginBottom: 10 }]}
-          placeholder="Login ID / Email"
+          style={[styles.input, { marginBottom: mode === 'quick' ? 16 : 10 }]}
+          placeholder={mode === 'quick' ? 'Email / Phone (optional)' : 'Login ID / Email'}
           placeholderTextColor="#64748b"
           autoCapitalize="none"
           value={email}
           onChangeText={setEmail}
         />
-        <TextInput
-          style={[styles.input, { marginBottom: 16 }]}
-          placeholder="Password"
-          placeholderTextColor="#64748b"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
+        {mode !== 'quick' && (
+          <TextInput
+            style={[styles.input, { marginBottom: 16 }]}
+            placeholder="Password"
+            placeholderTextColor="#64748b"
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+          />
+        )}
         <Pressable style={[styles.primaryBtn, { alignItems: 'center' }]} onPress={submit} disabled={busy}>
-          <Text style={styles.primaryBtnText}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}</Text>
+          <Text style={styles.primaryBtnText}>
+            {busy ? 'Please wait...' : mode === 'quick' ? 'Continue (One-Time Setup)' : mode === 'login' ? 'Sign In' : 'Create Account'}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={{ marginTop: 14, alignItems: 'center' }}
+          onPress={() => {
+            setErr(null);
+            setMode(mode === 'quick' ? 'login' : 'quick');
+          }}
+        >
+          <Text style={styles.muted}>
+            {mode === 'quick' ? 'Have a password account? Sign In' : '← Back to One-Time Login'}
+          </Text>
         </Pressable>
       </View>
     </View>
