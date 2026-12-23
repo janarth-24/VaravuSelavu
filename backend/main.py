@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from database import async_session_maker, engine
+from database import Base, async_session_maker, engine
 from routers import accounts, auth, bills, budgets, categories, dashboard, goals, investments, transactions
 from seed import ensure_seed_data
 
@@ -16,6 +16,7 @@ async def lifespan(app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
+            await conn.run_sync(Base.metadata.create_all)
         async with async_session_maker() as session:
             await ensure_seed_data(session)
         logger.info("Successfully connected to the database and verified seed data")

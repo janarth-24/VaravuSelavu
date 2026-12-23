@@ -1,6 +1,7 @@
 services:
   - type: web
     name: money-tracker-api
+    plan: free
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
@@ -17,4 +18,3 @@ databases:
   - name: money-tracker-db
     plan: free
     databaseName: money_tracker
-    user: postgres
