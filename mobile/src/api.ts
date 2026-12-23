@@ -31,6 +31,33 @@ export interface CloudSyncConfig {
   lastSyncAt?: string;
 }
 
+async function fetchWithWakeRetry(url: string, init?: RequestInit, retries = 4): Promise<Response> {
+  let lastErr: unknown = null;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        if (i < retries) {
+          await new Promise((r) => setTimeout(r, 4000));
+          continue;
+        }
+      }
+      return res;
+    } catch (e) {
+      lastErr = e;
+      if (i < retries) {
+        await new Promise((r) => setTimeout(r, 4000));
+        continue;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Server is waking up. Please try again in 20 seconds.');
+}
+
+async function wakeCloudServer(base: string): Promise<void> {
+  await fetchWithWakeRetry(`${base}/api/v1/health`, { method: 'GET' }, 4);
+}
+
 interface SyncIdMap {
   accounts: Record<string, string>;
   categories: Record<string, string>;
@@ -894,8 +921,9 @@ export const api = {
     apiUrl?: string;
   }): Promise<{ pushed: number; pulled: number; lastSyncAt: string }> => {
     const base = (opts.apiUrl?.trim() || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+    await wakeCloudServer(base);
     const endpoint = opts.mode === 'register' ? '/api/v1/auth/register' : '/api/v1/auth/login';
-    const res = await fetch(`${base}${endpoint}`, {
+    const res = await fetchWithWakeRetry(`${base}${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -905,6 +933,9 @@ export const api = {
       }),
     });
     if (!res.ok) {
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error('Server is still waking up. Please wait 15 seconds and tap Connect & Sync again.');
+      }
       let msg = `Cloud login failed (${res.status})`;
       try {
         const b = await res.json();
@@ -932,9 +963,10 @@ export const api = {
     }
     const cfg = JSON.parse(rawCfg) as CloudSyncConfig;
     const base = (cfg.apiUrl || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+    await wakeCloudServer(base);
 
     async function cloudReq<T>(path: string, init?: RequestInit): Promise<T> {
-      const r = await fetch(`${base}/api/v1${path}`, {
+      const r = await fetchWithWakeRetry(`${base}/api/v1${path}`, {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${cfg.token}`,
