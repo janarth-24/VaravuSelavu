@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -209,9 +210,15 @@ export default function App() {
         <StatusBar style="light" />
 
         <View style={styles.header}>
-          <View>
-            <Text style={styles.headerTitle}>VaravuSelavu</Text>
-            <Text style={styles.headerSub}>வரவு செலவு · Hi, {user.full_name || user.email}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Image
+              source={require('./assets/icon.png')}
+              style={{ width: 38, height: 38, borderRadius: 10 }}
+            />
+            <View>
+              <Text style={styles.headerTitle}>VaravuSelavu</Text>
+              <Text style={styles.headerSub}>வரவு செலவு · Hi, {user.full_name || user.email}</Text>
+            </View>
           </View>
           <Pressable style={styles.primaryBtn} onPress={() => setShowTxModal(true)}>
             <Text style={styles.primaryBtnText}>+ Add</Text>
@@ -858,8 +865,16 @@ function MobileAuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUse
   return (
     <View style={{ flex: 1, justifyContent: 'center', padding: 20 }}>
       <View style={styles.card}>
-        <Text style={styles.headerTitle}>VaravuSelavu</Text>
-        <Text style={[styles.headerSub, { marginBottom: 14 }]}>வரவு செலவு · Sign in to your account</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <Image
+            source={require('./assets/icon.png')}
+            style={{ width: 46, height: 46, borderRadius: 12 }}
+          />
+          <View>
+            <Text style={styles.headerTitle}>VaravuSelavu</Text>
+            <Text style={styles.headerSub}>வரவு செலவு · Sign in to your account</Text>
+          </View>
+        </View>
 
         <View style={styles.pillRow}>
           <Pressable style={[styles.pill, mode === 'login' && styles.pillActive]} onPress={() => setMode('login')}>

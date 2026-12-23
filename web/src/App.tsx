@@ -148,7 +148,11 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-icon">VS</div>
+          <img
+            src="/favicon.png"
+            alt="VaravuSelavu logo"
+            style={{ width: 40, height: 40, borderRadius: 10, objectFit: 'cover' }}
+          />
           <div>
             <h1>VaravuSelavu</h1>
             <p>வரவு செலவு · Wealth</p>
@@ -1130,7 +1134,11 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => 
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div className="card" style={{ width: '100%', maxWidth: 420, padding: 28 }}>
         <div className="brand" style={{ padding: 0, marginBottom: 20 }}>
-          <div className="brand-icon">VS</div>
+          <img
+            src="/favicon.png"
+            alt="VaravuSelavu logo"
+            style={{ width: 44, height: 44, borderRadius: 12, objectFit: 'cover' }}
+          />
           <div>
             <h1>VaravuSelavu</h1>
             <p>வரவு செலவு · Cashflow &amp; Investments</p>
