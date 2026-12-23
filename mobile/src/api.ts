@@ -26,6 +26,7 @@ const DEFAULT_CLOUD_URL = 'https://money-tracker-api-ir5s.onrender.com';
 
 export interface CloudSyncConfig {
   email: string;
+  password?: string;
   token: string;
   apiUrl: string;
   lastSyncAt?: string;
@@ -948,6 +949,7 @@ export const api = {
     const auth = (await res.json()) as AuthResponse;
     const cfg: CloudSyncConfig = {
       email: auth.user.email,
+      password: opts.password,
       token: auth.access_token,
       apiUrl: base,
     };
@@ -965,7 +967,7 @@ export const api = {
     const base = (cfg.apiUrl || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
     await wakeCloudServer(base);
 
-    async function cloudReq<T>(path: string, init?: RequestInit): Promise<T> {
+    async function cloudReq<T>(path: string, init?: RequestInit, retriedAuth = false): Promise<T> {
       const r = await fetchWithWakeRetry(`${base}/api/v1${path}`, {
         headers: {
           'Content-Type': 'application/json',
@@ -976,6 +978,19 @@ export const api = {
       });
       if (!r.ok) {
         if (r.status === 401) {
+          if (!retriedAuth && cfg.password) {
+            const loginRes = await fetchWithWakeRetry(`${base}/api/v1/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: cfg.email, password: cfg.password }),
+            });
+            if (loginRes.ok) {
+              const auth = (await loginRes.json()) as AuthResponse;
+              cfg.token = auth.access_token;
+              await AsyncStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg));
+              return cloudReq<T>(path, init, true);
+            }
+          }
           await AsyncStorage.removeItem(CLOUD_CFG_KEY);
           throw new Error('Website session expired. Please sign in again.');
         }

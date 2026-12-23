@@ -850,6 +850,7 @@ export default function App() {
 
         {showCloudModal && (
           <CloudSyncModal
+            defaultEmail={user.email}
             defaultName={user.full_name || ''}
             onClose={() => setShowCloudModal(false)}
             onSynced={async (res) => {
@@ -870,16 +871,18 @@ export default function App() {
 }
 
 function CloudSyncModal({
+  defaultEmail,
   defaultName,
   onClose,
   onSynced,
 }: {
+  defaultEmail: string;
   defaultName: string;
   onClose: () => void;
   onSynced: (res: { pushed: number; pulled: number; lastSyncAt: string }) => Promise<void>;
 }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
