@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,6 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
@@ -67,7 +69,7 @@ export default function App() {
   const [txSearch, setTxSearch] = useState('');
   const [txStartDate, setTxStartDate] = useState('');
   const [txEndDate, setTxEndDate] = useState('');
-  const [dailyAlertOn, setDailyAlertOn] = useState(false);
+  const [dailyAlertOn, setDailyAlertOn] = useState(true);
   const [showTxModal, setShowTxModal] = useState(false);
   const [showInvModal, setShowInvModal] = useState(false);
   const [showAccModal, setShowAccModal] = useState(false);
@@ -130,7 +132,47 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) loadAll();
+    if (!user) return;
+    loadAll();
+    (async () => {
+      try {
+        const pref = await AsyncStorage.getItem('vs_daily_alert_v1');
+        if (pref === '0') {
+          setDailyAlertOn(false);
+          return;
+        }
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('daily-reminders', {
+            name: 'Daily Reminders',
+            importance: Notifications.AndroidImportance.DEFAULT,
+          });
+        }
+        const perm = await Notifications.getPermissionsAsync();
+        const status = perm.status === 'granted' ? 'granted' : (await Notifications.requestPermissionsAsync()).status;
+        if (status === 'granted') {
+          const existing = await Notifications.getAllScheduledNotificationsAsync();
+          if (existing.length === 0) {
+            await Notifications.scheduleNotificationAsync({
+              content: {
+                title: 'VaravuSelavu — Daily Reminder',
+                body: "Don't forget to log today's income, expenses, and transfers!",
+              },
+              trigger: {
+                type: Notifications.SchedulableTriggerInputTypes.DAILY,
+                hour: 21,
+                minute: 0,
+              },
+            });
+          }
+          await AsyncStorage.setItem('vs_daily_alert_v1', '1');
+          setDailyAlertOn(true);
+        } else {
+          setDailyAlertOn(false);
+        }
+      } catch {
+        // ignore notification setup error
+      }
+    })();
   }, [user, loadAll]);
 
   if (restoring) {
@@ -165,6 +207,7 @@ export default function App() {
   async function toggleDailyNotification() {
     if (dailyAlertOn) {
       await Notifications.cancelAllScheduledNotificationsAsync();
+      await AsyncStorage.setItem('vs_daily_alert_v1', '0');
       setDailyAlertOn(false);
       Alert.alert('Daily Alert Off', 'Daily transaction reminders have been turned off.');
       return;
@@ -174,10 +217,16 @@ export default function App() {
       Alert.alert('Permission Needed', 'Please allow notifications in your phone settings.');
       return;
     }
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('daily-reminders', {
+        name: 'Daily Reminders',
+        importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    }
     await Notifications.cancelAllScheduledNotificationsAsync();
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: 'Money Tracker — Daily Reminder',
+        title: 'VaravuSelavu — Daily Reminder',
         body: "Don't forget to log today's income, expenses, and transfers!",
       },
       trigger: {
@@ -186,6 +235,7 @@ export default function App() {
         minute: 0,
       },
     });
+    await AsyncStorage.setItem('vs_daily_alert_v1', '1');
     setDailyAlertOn(true);
     Alert.alert('Daily Alert Enabled', 'You will receive a daily reminder at 9:00 PM.');
   }
@@ -707,9 +757,12 @@ export default function App() {
                     Offline Profile · Always Signed In ({user.email})
                   </Text>
                   <View style={[styles.actionRow, { marginTop: 12 }]}>
-                    <Pressable style={styles.secondaryBtn} onPress={toggleDailyNotification}>
-                      <Text style={styles.secondaryBtnText}>
-                        {dailyAlertOn ? '9 PM Daily Alert: ON' : 'Enable 9 PM Alert'}
+                    <Pressable
+                      style={dailyAlertOn ? styles.primaryBtn : styles.secondaryBtn}
+                      onPress={toggleDailyNotification}
+                    >
+                      <Text style={dailyAlertOn ? styles.primaryBtnText : styles.secondaryBtnText}>
+                        {dailyAlertOn ? 'Daily 9 PM Alert: ON' : 'Daily 9 PM Alert: OFF'}
                       </Text>
                     </Pressable>
                     <Pressable
