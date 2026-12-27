@@ -11,15 +11,26 @@
 
 ---
 
+## Output Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/web-dashboard.png" alt="VaravuSelavu Web Dashboard" width="48%" />
+  <img src="docs/screenshots/mobile-app.jpg" alt="VaravuSelavu Mobile App" width="26%" />
+</p>
+
+---
+
 ## Features
 
 - **Income, Expenses &amp; Transfers**: Log daily income and expenses across Cash, Bank, UPI, Card, and Wallet accounts, or transfer funds between accounts with automatic balance updates.
 - **Day, Week, Month &amp; Year Tracking**: View cashflow summaries by day, week, month, or year—with automatic **carry-forward** of closing balances into the next period.
+- **Top Spending Breakdown**: Visual progress bars on the Home screen highlighting your Top 5 expense categories.
 - **Investment Portfolio**: Track Stocks, Mutual Funds, ETFs, Crypto, Fixed Deposits, Gold, and Real Estate. Enter market price or **returns amount** directly, record Buy/Sell/Dividend activity, and reflect investment transactions in your cashflow.
-- **Budgets, Bill Reminders &amp; Savings Goals**: Set monthly category spending limits, track recurring due bills with 1-click **Pay Now**, and monitor progress toward savings goals.
+- **Budgets, Bill &amp; EMI Reminders &amp; Savings Goals**: Set monthly category spending limits, track recurring due bills (Rent, EB, Recharge, EMI) with 1-click **Pay Now**, and monitor progress toward savings goals.
+- **Offline-First Mobile + Online Cloud Sync**: Mobile app works **100% offline** (`AsyncStorage`) with 1-tap **Website Cloud Sync** (PostgreSQL on Render), plus **Offline `.json` Backup &amp; Restore**.
+- **App PIN Lock &amp; Tamil/English Toggle**: Protect your app with a 4-digit PIN and switch between **English** and **தமிழ் (Tamil)** in one tap.
 - **Search, Filters &amp; Reports**: Filter by transaction type, search by notes/category, filter by custom date range, export **CSV** (Web &amp; Mobile), and print/save a **PDF Statement** (Web).
-- **Per-User Accounts &amp; Persistent Login**: Secure per-user registration and login (PBKDF2-SHA256 + JWT) that stays signed in across restarts (`localStorage` on Web, `AsyncStorage` on Mobile).
-- **Daily Reminders**: Browser daily alert (Web) and 9:00 PM local phone notifications (Mobile).
+- **One-Time Login &amp; Daily Reminders**: Persistent login across restarts and default 9:00 PM daily phone reminders.
 
 ---
 
