@@ -25,6 +25,7 @@ import type {
   AccountType,
   AssetType,
   AuthUser,
+  BillReminder,
   Budget,
   Category,
   DashboardSummary,
@@ -63,6 +64,13 @@ export default function App() {
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const [bills, setBills] = useState<BillReminder[]>([]);
+  const [lang, setLang] = useState<'en' | 'ta'>('en');
+  const [appPin, setAppPin] = useState<string | null>(null);
+  const [pinLocked, setPinLocked] = useState(false);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [showBillModal, setShowBillModal] = useState(false);
+  const [showRestoreModal, setShowRestoreModal] = useState(false);
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
   const [period, setPeriod] = useState<Period>('month');
@@ -92,7 +100,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [dash, accs, cats, txs, invs, bdgs, gls] = await Promise.all([
+      const [dash, accs, cats, txs, invs, bdgs, gls, bls] = await Promise.all([
         api.getDashboard(period),
         api.listAccounts(),
         api.listCategories(),
@@ -105,6 +113,7 @@ export default function App() {
         api.listInvestments(),
         api.listBudgets(month, year),
         api.listGoals(),
+        api.listBills(),
       ]);
       setDashboard(dash);
       setAccounts(accs);
@@ -113,6 +122,7 @@ export default function App() {
       setInvestments(invs);
       setBudgets(bdgs);
       setGoals(gls);
+      setBills(bls);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unable to load offline data');
     } finally {
@@ -129,6 +139,15 @@ export default function App() {
       setRestoring(false);
     });
     api.getCloudSyncStatus().then(setCloudCfg);
+    AsyncStorage.getItem('vs_app_lang_v1').then((l) => {
+      if (l === 'ta' || l === 'en') setLang(l);
+    });
+    AsyncStorage.getItem('vs_app_pin_v1').then((p) => {
+      if (p && p.length === 4) {
+        setAppPin(p);
+        setPinLocked(true);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -195,6 +214,41 @@ export default function App() {
         </SafeAreaView>
       </SafeAreaProvider>
     );
+  }
+
+  if (appPin && pinLocked) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.container}>
+          <StatusBar style="light" />
+          <PinLockScreen expectedPin={appPin} onUnlock={() => setPinLocked(false)} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  const t = (en: string, ta: string) => (lang === 'ta' ? ta : en);
+
+  async function toggleLanguage() {
+    const next = lang === 'en' ? 'ta' : 'en';
+    setLang(next);
+    await AsyncStorage.setItem('vs_app_lang_v1', next);
+  }
+
+  async function exportOfflineBackup() {
+    try {
+      const json = await api.exportOfflineBackupJson();
+      const filename = `VaravuSelavu-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const path = `${FileSystem.documentDirectory}${filename}`;
+      await FileSystem.writeAsStringAsync(path, json, { encoding: FileSystem.EncodingType.UTF8 });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(path, { mimeType: 'application/json', dialogTitle: 'Save VaravuSelavu Backup' });
+      } else {
+        Alert.alert('Backup Saved', `Saved to: ${path}`);
+      }
+    } catch (e: unknown) {
+      Alert.alert('Backup Failed', e instanceof Error ? e.message : 'Unable to export backup');
+    }
   }
 
   const onRefresh = () => {
@@ -309,28 +363,71 @@ export default function App() {
                 </View>
 
                 <View style={styles.card}>
-                  <Text style={styles.label}>Net Worth</Text>
+                  <Text style={styles.label}>{t('Net Worth', 'மொத்த சொத்து')}</Text>
                   <Text style={styles.bigValue}>{fmtMoney(dashboard.net_worth)}</Text>
                   <View style={styles.rowBetween}>
-                    <Text style={styles.muted}>Cash: {fmtMoney(dashboard.total_cash_balance)}</Text>
-                    <Text style={styles.muted}>Portfolio: {fmtMoney(dashboard.portfolio_value)}</Text>
+                    <Text style={styles.muted}>{t('Cash', 'ரொக்கம்')}: {fmtMoney(dashboard.total_cash_balance)}</Text>
+                    <Text style={styles.muted}>{t('Portfolio', 'முதலீடு')}: {fmtMoney(dashboard.portfolio_value)}</Text>
                   </View>
                   <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={styles.muted}>Carry Fwd: {fmtMoney(dashboard.carry_forward_balance)}</Text>
-                    <Text style={styles.muted}>Closing: {fmtMoney(dashboard.closing_balance)}</Text>
+                    <Text style={styles.muted}>{t('Carry Fwd', 'முன் இருப்பு')}: {fmtMoney(dashboard.carry_forward_balance)}</Text>
+                    <Text style={styles.muted}>{t('Closing', 'இறுதி இருப்பு')}: {fmtMoney(dashboard.closing_balance)}</Text>
                   </View>
                 </View>
 
                 <View style={styles.twoCol}>
                   <View style={[styles.card, styles.halfCard]}>
-                    <Text style={styles.label}>Income ({period})</Text>
+                    <Text style={styles.label}>{t('Income', 'வரவு')} ({period})</Text>
                     <Text style={[styles.statVal, styles.incomeText]}>{fmtMoney(dashboard.monthly_income)}</Text>
                   </View>
                   <View style={[styles.card, styles.halfCard]}>
-                    <Text style={styles.label}>Expense ({period})</Text>
+                    <Text style={styles.label}>{t('Expense', 'செலவு')} ({period})</Text>
                     <Text style={[styles.statVal, styles.expenseText]}>{fmtMoney(dashboard.monthly_expense)}</Text>
                   </View>
                 </View>
+
+                {(() => {
+                  const expMap: Record<string, number> = {};
+                  let totalExp = 0;
+                  for (const tx of transactions) {
+                    if (tx.type !== 'expense') continue;
+                    const amt = Number(tx.amount || 0);
+                    const name = tx.category_name || 'Other Expense';
+                    expMap[name] = (expMap[name] || 0) + amt;
+                    totalExp += amt;
+                  }
+                  const topCats = Object.entries(expMap)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 5);
+                  if (topCats.length === 0) return null;
+                  const barColors = ['#f43f5e', '#f59e0b', '#6366f1', '#10b981', '#06b6d4'];
+                  return (
+                    <View style={styles.card}>
+                      <Text style={styles.sectionTitle}>{t('Top Spending Breakdown', 'முக்கிய செலவுகள்')}</Text>
+                      {topCats.map(([name, amt], idx) => {
+                        const pct = totalExp > 0 ? Math.round((amt / totalExp) * 100) : 0;
+                        return (
+                          <View key={name} style={{ marginTop: 10 }}>
+                            <View style={styles.rowBetween}>
+                              <Text style={styles.cardTitle}>{name}</Text>
+                              <Text style={styles.muted}>
+                                {fmtMoney(amt)} ({pct}%)
+                              </Text>
+                            </View>
+                            <View style={styles.progressTrack}>
+                              <View
+                                style={[
+                                  styles.progressFill,
+                                  { width: `${pct}%`, backgroundColor: barColors[idx % barColors.length] },
+                                ]}
+                              />
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })()}
 
                 <View style={styles.card}>
                   <Text style={styles.label}>Investments P&amp;L</Text>
@@ -697,8 +794,64 @@ export default function App() {
                   })
                 )}
 
+                <View style={[styles.rowBetween, { marginTop: 14 }]}>
+                  <Text style={styles.sectionTitle}>{t('Bills & EMIs', 'பில்கள் & EMI')}</Text>
+                  <Pressable style={styles.secondaryBtn} onPress={() => setShowBillModal(true)}>
+                    <Text style={styles.secondaryBtnText}>{t('+ Add Bill', '+ பில் சேர்க்க')}</Text>
+                  </Pressable>
+                </View>
+
+                {bills.length === 0 ? (
+                  <View style={styles.card}>
+                    <Text style={styles.muted}>
+                      {t('No bill reminders yet (Rent, EB, Recharge, EMI).', 'பில் நினைவூட்டல்கள் இல்லை.')}
+                    </Text>
+                  </View>
+                ) : (
+                  bills.map((b) => (
+                    <View key={b.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.cardTitle}>{b.title}</Text>
+                          <Text style={styles.muted}>
+                            Due Day {b.due_day} · {b.payment_method_name || 'No Account'}
+                          </Text>
+                        </View>
+                        <Text style={[styles.statVal, { fontSize: 16 }]}>{fmtMoney(b.amount)}</Text>
+                      </View>
+                      <View style={[styles.actionRow, { marginTop: 10 }]}>
+                        {b.is_paid_this_month ? (
+                          <View style={[styles.secondaryBtn, { borderColor: '#10b981' }]}>
+                            <Text style={[styles.secondaryBtnText, { color: '#10b981' }]}>Paid This Month</Text>
+                          </View>
+                        ) : (
+                          <Pressable
+                            style={styles.primaryBtn}
+                            onPress={async () => {
+                              await api.payBill(b.id);
+                              await loadAll();
+                              Alert.alert('Bill Paid', `${b.title} logged as expense.`);
+                            }}
+                          >
+                            <Text style={styles.primaryBtnText}>{t('Pay Now', 'செலுத்து')}</Text>
+                          </Pressable>
+                        )}
+                        <Pressable
+                          style={styles.dangerBtn}
+                          onPress={async () => {
+                            await api.deleteBill(b.id);
+                            await loadAll();
+                          }}
+                        >
+                          <Text style={styles.dangerBtnText}>Delete</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))
+                )}
+
                 <View style={[styles.card, { marginTop: 14 }]}>
-                  <Text style={styles.label}>Website Cloud Sync</Text>
+                  <Text style={styles.label}>{t('Online Backup & Cloud Sync', 'ஆன்லைன் காப்பு & ஒத்திசைவு')}</Text>
                   <Text style={[styles.muted, { marginTop: 4 }]}>
                     {cloudCfg
                       ? `Linked: ${cloudCfg.email}${cloudCfg.lastSyncAt ? ` · Last synced ${new Date(cloudCfg.lastSyncAt).toLocaleString()}` : ''}`
@@ -752,17 +905,48 @@ export default function App() {
                 </View>
 
                 <View style={[styles.card, { marginTop: 14 }]}>
+                  <Text style={styles.label}>{t('Offline Backup (.json)', 'ஆஃப்லைன் காப்பு (.json)')}</Text>
+                  <Text style={[styles.muted, { marginTop: 4 }]}>
+                    {t(
+                      'Export a full backup file to save on Google Drive / WhatsApp, or restore from JSON.',
+                      'முழு தரவையும் .json கோப்பாக சேமிக்கவும் அல்லது மீட்டெடுக்கவும்.'
+                    )}
+                  </Text>
+                  <View style={[styles.actionRow, { marginTop: 12 }]}>
+                    <Pressable style={styles.secondaryBtn} onPress={exportOfflineBackup}>
+                      <Text style={styles.secondaryBtnText}>{t('Export Backup (.json)', 'காப்பு ஏற்றுமதி')}</Text>
+                    </Pressable>
+                    <Pressable style={styles.secondaryBtn} onPress={() => setShowRestoreModal(true)}>
+                      <Text style={styles.secondaryBtnText}>{t('Restore JSON', 'மீட்டெடு')}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={[styles.card, { marginTop: 14 }]}>
                   <Text style={styles.label}>{user.full_name || user.email}</Text>
                   <Text style={[styles.muted, { marginTop: 4 }]}>
                     Offline Profile · Always Signed In ({user.email})
                   </Text>
-                  <View style={[styles.actionRow, { marginTop: 12 }]}>
+                  <View style={[styles.actionRow, { marginTop: 12, flexWrap: 'wrap' }]}>
                     <Pressable
                       style={dailyAlertOn ? styles.primaryBtn : styles.secondaryBtn}
                       onPress={toggleDailyNotification}
                     >
                       <Text style={dailyAlertOn ? styles.primaryBtnText : styles.secondaryBtnText}>
                         {dailyAlertOn ? 'Daily 9 PM Alert: ON' : 'Daily 9 PM Alert: OFF'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={appPin ? styles.primaryBtn : styles.secondaryBtn}
+                      onPress={() => setShowPinModal(true)}
+                    >
+                      <Text style={appPin ? styles.primaryBtnText : styles.secondaryBtnText}>
+                        {appPin ? 'App PIN Lock: ON' : 'Set App PIN Lock'}
+                      </Text>
+                    </Pressable>
+                    <Pressable style={styles.secondaryBtn} onPress={toggleLanguage}>
+                      <Text style={styles.secondaryBtnText}>
+                        {lang === 'ta' ? 'Language: தமிழ்' : 'Language: English'}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -793,10 +977,10 @@ export default function App() {
         <View style={styles.tabBar}>
           {(
             [
-              ['dashboard', 'Home'],
-              ['transactions', 'Cashflow'],
-              ['investments', 'Invest'],
-              ['accounts', 'Accounts'],
+              ['dashboard', t('Home', 'முகப்பு')],
+              ['transactions', t('Cashflow', 'வரவு செலவு')],
+              ['investments', t('Invest', 'முதலீடு')],
+              ['accounts', t('Accounts', 'கணக்குகள்')],
             ] as const
           ).map(([key, label]) => (
             <Pressable
@@ -918,8 +1102,323 @@ export default function App() {
             }}
           />
         )}
+
+        {showPinModal && (
+          <SetPinModal
+            hasPin={!!appPin}
+            onClose={() => setShowPinModal(false)}
+            onSaved={async (newPin) => {
+              if (newPin) {
+                await AsyncStorage.setItem('vs_app_pin_v1', newPin);
+                setAppPin(newPin);
+                Alert.alert('App Lock Enabled', '4-digit PIN lock is now active.');
+              } else {
+                await AsyncStorage.removeItem('vs_app_pin_v1');
+                setAppPin(null);
+                setPinLocked(false);
+                Alert.alert('App Lock Removed', 'PIN lock has been turned off.');
+              }
+              setShowPinModal(false);
+            }}
+          />
+        )}
+
+        {showBillModal && (
+          <AddBillModal
+            accounts={accounts}
+            categories={categories}
+            onClose={() => setShowBillModal(false)}
+            onSaved={async () => {
+              setShowBillModal(false);
+              await loadAll();
+            }}
+          />
+        )}
+
+        {showRestoreModal && (
+          <RestoreBackupModal
+            onClose={() => setShowRestoreModal(false)}
+            onRestored={async (count) => {
+              setShowRestoreModal(false);
+              await loadAll();
+              Alert.alert('Restore Complete', `Restored ${count} item(s) from backup.`);
+            }}
+          />
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
+  );
+}
+
+function PinLockScreen({ expectedPin, onUnlock }: { expectedPin: string; onUnlock: () => void }) {
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+
+  function pressDigit(d: string) {
+    if (pin.length >= 4) return;
+    const next = pin + d;
+    setPin(next);
+    setErr(null);
+    if (next.length === 4) {
+      if (next === expectedPin) {
+        onUnlock();
+      } else {
+        setErr('Incorrect PIN. Try again.');
+        setPin('');
+      }
+    }
+  }
+
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+      <View style={[styles.card, { alignItems: 'center' }]}>
+        <Image source={require('./assets/icon.png')} style={{ width: 52, height: 52, borderRadius: 14, marginBottom: 10 }} />
+        <Text style={styles.headerTitle}>VaravuSelavu Locked</Text>
+        <Text style={[styles.muted, { marginTop: 4, marginBottom: 16 }]}>Enter your 4-digit App PIN</Text>
+        <View style={{ flexDirection: 'row', gap: 12, marginBottom: 14 }}>
+          {[0, 1, 2, 3].map((i) => (
+            <View
+              key={i}
+              style={{
+                width: 16,
+                height: 16,
+                borderRadius: 8,
+                backgroundColor: i < pin.length ? '#6366f1' : '#1e293b',
+                borderWidth: 1,
+                borderColor: '#475569',
+              }}
+            />
+          ))}
+        </View>
+        {err && <Text style={{ color: '#f43f5e', marginBottom: 10, fontSize: 13 }}>{err}</Text>}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 220, justifyContent: 'center', gap: 12 }}>
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((key, idx) =>
+            key === '' ? (
+              <View key={idx} style={{ width: 60, height: 52 }} />
+            ) : (
+              <Pressable
+                key={key}
+                style={[styles.secondaryBtn, { width: 60, height: 52, justifyContent: 'center', alignItems: 'center' }]}
+                onPress={() => (key === '⌫' ? setPin((p) => p.slice(0, -1)) : pressDigit(key))}
+              >
+                <Text style={{ color: '#f8fafc', fontSize: 18, fontWeight: '700' }}>{key}</Text>
+              </Pressable>
+            )
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function SetPinModal({
+  hasPin,
+  onClose,
+  onSaved,
+}: {
+  hasPin: boolean;
+  onClose: () => void;
+  onSaved: (pin: string | null) => Promise<void>;
+}) {
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>{hasPin ? 'Change or Remove PIN' : 'Set 4-Digit App PIN'}</Text>
+          <Text style={[styles.muted, { marginTop: 4, marginBottom: 12 }]}>
+            Lock VaravuSelavu with a 4-digit PIN every time you open the app.
+          </Text>
+          {err && <Text style={{ color: '#f43f5e', marginBottom: 8 }}>{err}</Text>}
+          <TextInput
+            style={[styles.input, { marginBottom: 14 }]}
+            placeholder="Enter 4-digit PIN"
+            placeholderTextColor="#64748b"
+            keyboardType="number-pad"
+            maxLength={4}
+            secureTextEntry
+            value={pin}
+            onChangeText={setPin}
+          />
+          <View style={[styles.actionRow, { flexWrap: 'wrap' }]}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            {hasPin && (
+              <Pressable style={styles.dangerBtn} onPress={() => onSaved(null)}>
+                <Text style={styles.dangerBtnText}>Remove PIN</Text>
+              </Pressable>
+            )}
+            <Pressable
+              style={styles.primaryBtn}
+              onPress={() => {
+                if (!/^\d{4}$/.test(pin)) {
+                  setErr('Please enter exactly 4 digits');
+                  return;
+                }
+                onSaved(pin);
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Save PIN</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function AddBillModal({
+  accounts,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  accounts: Account[];
+  categories: Category[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState('');
+  const [dueDay, setDueDay] = useState('5');
+  const [accId, setAccId] = useState(accounts[0]?.id || '');
+  const [catId, setCatId] = useState(categories.find((c) => c.type === 'expense')?.id || '');
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    const amt = Number(amount);
+    const day = Number(dueDay);
+    if (!title.trim() || !(amt > 0)) return;
+    setBusy(true);
+    try {
+      await api.createBill({
+        title: title.trim(),
+        amount: amt,
+        due_day: day || 1,
+        payment_method_id: accId || null,
+        category_id: catId || null,
+      });
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>Add Bill / EMI Reminder</Text>
+          <TextInput
+            style={[styles.input, { marginTop: 12, marginBottom: 10 }]}
+            placeholder="Title (e.g. Rent, EB Bill, Bike EMI)"
+            placeholderTextColor="#64748b"
+            value={title}
+            onChangeText={setTitle}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Amount (₹)"
+            placeholderTextColor="#64748b"
+            keyboardType="numeric"
+            value={amount}
+            onChangeText={setAmount}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Due Day of Month (1 - 28)"
+            placeholderTextColor="#64748b"
+            keyboardType="number-pad"
+            value={dueDay}
+            onChangeText={setDueDay}
+          />
+          <Text style={[styles.muted, { marginBottom: 6 }]}>Pay From Account:</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {accounts.map((a) => (
+                <Pressable
+                  key={a.id}
+                  style={[styles.pill, accId === a.id && styles.pillActive]}
+                  onPress={() => setAccId(a.id)}
+                >
+                  <Text style={[styles.pillText, accId === a.id && styles.pillTextActive]}>{a.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={save} disabled={busy}>
+              <Text style={styles.primaryBtnText}>{busy ? 'Saving...' : 'Save Bill'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function RestoreBackupModal({
+  onClose,
+  onRestored,
+}: {
+  onClose: () => void;
+  onRestored: (count: number) => Promise<void>;
+}) {
+  const [jsonText, setJsonText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function restore() {
+    if (!jsonText.trim()) {
+      setErr('Please paste your VaravuSelavu backup JSON');
+      return;
+    }
+    setErr(null);
+    setBusy(true);
+    try {
+      const res = await api.importOfflineBackupJson(jsonText.trim());
+      await onRestored(res.restored);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Invalid backup JSON');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>Restore Offline Backup</Text>
+          <Text style={[styles.muted, { marginTop: 4, marginBottom: 10 }]}>
+            Paste the contents of your VaravuSelavu-backup.json file below:
+          </Text>
+          {err && <Text style={{ color: '#f43f5e', marginBottom: 8 }}>{err}</Text>}
+          <TextInput
+            style={[styles.input, { height: 120, textAlignVertical: 'top', marginBottom: 14 }]}
+            multiline
+            placeholder='{"app":"VaravuSelavu", ...}'
+            placeholderTextColor="#64748b"
+            value={jsonText}
+            onChangeText={setJsonText}
+          />
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={restore} disabled={busy}>
+              <Text style={styles.primaryBtnText}>{busy ? 'Restoring...' : 'Restore Now'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 

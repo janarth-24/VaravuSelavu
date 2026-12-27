@@ -103,3 +103,15 @@ export interface SavingsGoal {
   current_amount: string;
   created_at: string;
 }
+
+export interface BillReminder {
+  id: string;
+  title: string;
+  amount: string;
+  due_day: number;
+  category_id?: string | null;
+  category_name?: string | null;
+  payment_method_id?: string | null;
+  payment_method_name?: string | null;
+  is_paid_this_month: boolean;
+}

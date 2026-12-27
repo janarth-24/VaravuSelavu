@@ -5,6 +5,7 @@ import type {
   AssetType,
   AuthResponse,
   AuthUser,
+  BillReminder,
   Budget,
   Category,
   DashboardSummary,
@@ -66,6 +67,7 @@ interface SyncIdMap {
   investments: Record<string, string>;
   budgets: Record<string, string>;
   goals: Record<string, string>;
+  bills?: Record<string, string>;
 }
 
 interface StoredUser extends AuthUser {
@@ -129,6 +131,17 @@ interface StoredGoal {
   created_at: string;
 }
 
+interface StoredBill {
+  id: string;
+  user_id: string;
+  title: string;
+  amount: number;
+  due_day: number;
+  category_id?: string | null;
+  payment_method_id?: string | null;
+  last_paid_month?: string | null; // YYYY-MM
+}
+
 interface OfflineDB {
   users: StoredUser[];
   accounts: StoredAccount[];
@@ -137,6 +150,7 @@ interface OfflineDB {
   budgets: StoredBudget[];
   investments: StoredInvestment[];
   goals: StoredGoal[];
+  bills: StoredBill[];
 }
 
 const DEFAULT_CATEGORIES: { name: string; type: 'income' | 'expense' }[] = [
@@ -179,12 +193,13 @@ async function loadDB(): Promise<OfflineDB> {
         budgets: parsed.budgets || [],
         investments: parsed.investments || [],
         goals: parsed.goals || [],
+        bills: parsed.bills || [],
       };
     }
   } catch {
     // ignore corrupted data
   }
-  return { users: [], accounts: [], categories: [], transactions: [], budgets: [], investments: [], goals: [] };
+  return { users: [], accounts: [], categories: [], transactions: [], budgets: [], investments: [], goals: [], bills: [] };
 }
 
 async function saveDB(db: OfflineDB): Promise<void> {
@@ -901,6 +916,158 @@ export const api = {
     await saveDB(db);
   },
 
+  listBills: async (): Promise<BillReminder[]> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const curMonth = new Date().toISOString().slice(0, 7);
+    const catMap = Object.fromEntries(db.categories.filter((c) => c.user_id === userId).map((c) => [c.id, c.name]));
+    const accMap = Object.fromEntries(db.accounts.filter((a) => a.user_id === userId).map((a) => [a.id, a.name]));
+    return db.bills
+      .filter((b) => b.user_id === userId)
+      .sort((a, b) => a.due_day - b.due_day)
+      .map((b) => ({
+        id: b.id,
+        title: b.title,
+        amount: b.amount.toFixed(2),
+        due_day: b.due_day,
+        category_id: b.category_id || null,
+        category_name: b.category_id ? catMap[b.category_id] || null : null,
+        payment_method_id: b.payment_method_id || null,
+        payment_method_name: b.payment_method_id ? accMap[b.payment_method_id] || null : null,
+        is_paid_this_month: b.last_paid_month === curMonth,
+      }));
+  },
+
+  createBill: async (data: {
+    title: string;
+    amount: number;
+    due_day: number;
+    category_id?: string | null;
+    payment_method_id?: string | null;
+  }): Promise<BillReminder> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const b: StoredBill = {
+      id: uid(),
+      user_id: userId,
+      title: data.title.trim(),
+      amount: data.amount,
+      due_day: Math.min(28, Math.max(1, Math.round(data.due_day))),
+      category_id: data.category_id || null,
+      payment_method_id: data.payment_method_id || null,
+      last_paid_month: null,
+    };
+    db.bills.push(b);
+    await saveDB(db);
+    return {
+      id: b.id,
+      title: b.title,
+      amount: b.amount.toFixed(2),
+      due_day: b.due_day,
+      category_id: b.category_id,
+      payment_method_id: b.payment_method_id,
+      is_paid_this_month: false,
+    };
+  },
+
+  payBill: async (id: string): Promise<BillReminder> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const b = db.bills.find((x) => x.id === id && x.user_id === userId);
+    if (!b) throw new Error('Bill reminder not found');
+    const curMonth = new Date().toISOString().slice(0, 7);
+    b.last_paid_month = curMonth;
+    if (b.payment_method_id) {
+      const acc = db.accounts.find((a) => a.id === b.payment_method_id && a.user_id === userId);
+      if (acc) acc.balance -= b.amount;
+    }
+    db.transactions.push({
+      id: uid(),
+      user_id: userId,
+      amount: b.amount,
+      type: 'expense',
+      category_id: b.category_id || null,
+      payment_method_id: b.payment_method_id || null,
+      tx_date: new Date().toISOString(),
+      notes: `Bill Paid: ${b.title}`,
+    });
+    await saveDB(db);
+    return {
+      id: b.id,
+      title: b.title,
+      amount: b.amount.toFixed(2),
+      due_day: b.due_day,
+      category_id: b.category_id || null,
+      payment_method_id: b.payment_method_id || null,
+      is_paid_this_month: true,
+    };
+  },
+
+  deleteBill: async (id: string): Promise<void> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.bills = db.bills.filter((b) => !(b.id === id && b.user_id === userId));
+    await saveDB(db);
+  },
+
+  exportOfflineBackupJson: async (): Promise<string> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const payload = {
+      app: 'VaravuSelavu',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      accounts: db.accounts.filter((a) => a.user_id === userId),
+      categories: db.categories.filter((c) => c.user_id === userId),
+      transactions: db.transactions.filter((t) => t.user_id === userId),
+      budgets: db.budgets.filter((b) => b.user_id === userId),
+      investments: db.investments.filter((i) => i.user_id === userId),
+      goals: db.goals.filter((g) => g.user_id === userId),
+      bills: db.bills.filter((b) => b.user_id === userId),
+    };
+    return JSON.stringify(payload, null, 2);
+  },
+
+  importOfflineBackupJson: async (rawJson: string): Promise<{ restored: number }> => {
+    const userId = requireUserId();
+    const parsed = JSON.parse(rawJson) as Partial<{
+      accounts: StoredAccount[];
+      categories: StoredCategory[];
+      transactions: StoredTransaction[];
+      budgets: StoredBudget[];
+      investments: StoredInvestment[];
+      goals: StoredGoal[];
+      bills: StoredBill[];
+    }>;
+    if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.accounts) && !Array.isArray(parsed.transactions))) {
+      throw new Error('Invalid VaravuSelavu backup JSON');
+    }
+    const db = await loadDB();
+    let restored = 0;
+
+    const mergeList = <T extends { id: string; user_id: string }>(existing: T[], incoming?: T[]) => {
+      if (!Array.isArray(incoming)) return existing;
+      const seen = new Set(existing.filter((x) => x.user_id === userId).map((x) => x.id));
+      for (const item of incoming) {
+        if (!item?.id || seen.has(item.id)) continue;
+        existing.push({ ...item, user_id: userId });
+        seen.add(item.id);
+        restored++;
+      }
+      return existing;
+    };
+
+    mergeList(db.accounts, parsed.accounts);
+    mergeList(db.categories, parsed.categories);
+    mergeList(db.transactions, parsed.transactions);
+    mergeList(db.budgets, parsed.budgets);
+    mergeList(db.investments, parsed.investments);
+    mergeList(db.goals, parsed.goals);
+    mergeList(db.bills, parsed.bills);
+    await saveDB(db);
+    return { restored };
+  },
+
   getCloudSyncStatus: async (): Promise<CloudSyncConfig | null> => {
     try {
       const raw = await AsyncStorage.getItem(CLOUD_CFG_KEY);
@@ -1031,13 +1198,14 @@ export const api = {
     const now = new Date();
     const curMonth = now.getMonth() + 1;
     const curYear = now.getFullYear();
-    const [cloudAccs, cloudCats, cloudTxs, cloudInvs, cloudBudgets, cloudGoals] = await Promise.all([
+    const [cloudAccs, cloudCats, cloudTxs, cloudInvs, cloudBudgets, cloudGoals, cloudBills] = await Promise.all([
       cloudReq<Account[]>('/accounts'),
       cloudReq<Category[]>('/categories'),
       cloudReq<Transaction[]>('/transactions'),
       cloudReq<Investment[]>('/investments'),
       cloudReq<Budget[]>(`/budgets?month=${curMonth}&year=${curYear}`),
       cloudReq<SavingsGoal[]>('/goals'),
+      cloudReq<BillReminder[]>('/bills').catch(() => [] as BillReminder[]),
     ]);
 
     // 2. Map/Push Accounts
@@ -1181,6 +1349,27 @@ export const api = {
       pushed++;
     }
 
+    // 7b. Push unsynced Bills
+    syncMap.bills = syncMap.bills || {};
+    const localBills = db.bills.filter((b) => b.user_id === userId);
+    for (const b of localBills) {
+      if (syncMap.bills[b.id]) continue;
+      const created = await cloudReq<BillReminder>('/bills', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: b.title,
+          amount: b.amount,
+          due_day: b.due_day,
+          category_id: b.category_id ? syncMap.categories[b.category_id] || null : null,
+          payment_method_id: b.payment_method_id ? syncMap.accounts[b.payment_method_id] || null : null,
+        }),
+      }).catch(() => null);
+      if (created) {
+        syncMap.bills[b.id] = created.id;
+        pushed++;
+      }
+    }
+
     // 8. Pull any new Cloud items back to local OfflineDB
     const reverseMap = (m: Record<string, string>) => {
       const r: Record<string, string> = {};
@@ -1290,6 +1479,25 @@ export const api = {
           created_at: cg.created_at,
         });
         syncMap.goals[localId] = cg.id;
+        pulled++;
+      }
+    }
+
+    const revBills = reverseMap(syncMap.bills || {});
+    for (const cb of cloudBills) {
+      if (!revBills[cb.id]) {
+        const localId = uid();
+        db.bills.push({
+          id: localId,
+          user_id: userId,
+          title: cb.title,
+          amount: Number(cb.amount),
+          due_day: cb.due_day,
+          category_id: cb.category_id ? revCats[cb.category_id] || null : null,
+          payment_method_id: cb.payment_method_id ? revAccs[cb.payment_method_id] || null : null,
+          last_paid_month: cb.is_paid_this_month ? new Date().toISOString().slice(0, 7) : null,
+        });
+        syncMap.bills[localId] = cb.id;
         pulled++;
       }
     }
