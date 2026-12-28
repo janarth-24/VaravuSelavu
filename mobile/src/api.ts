@@ -36,8 +36,11 @@ export interface CloudSyncConfig {
 async function fetchWithWakeRetry(url: string, init?: RequestInit, retries = 4): Promise<Response> {
   let lastErr: unknown = null;
   for (let i = 0; i <= retries; i++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
-      const res = await fetch(url, init);
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
       if (res.status === 502 || res.status === 503 || res.status === 504) {
         if (i < retries) {
           await new Promise((r) => setTimeout(r, 4000));
@@ -46,6 +49,7 @@ async function fetchWithWakeRetry(url: string, init?: RequestInit, retries = 4):
       }
       return res;
     } catch (e) {
+      clearTimeout(timer);
       lastErr = e;
       if (i < retries) {
         await new Promise((r) => setTimeout(r, 4000));
