@@ -19,7 +19,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { api, CloudSyncConfig, fmtMoney, restoreSession } from './src/api';
+import { api, AutoIncomeRule, CloudSyncConfig, fmtMoney, restoreSession } from './src/api';
 import type {
   Account,
   AccountType,
@@ -81,6 +81,11 @@ export default function App() {
   const [showDebtModal, setShowDebtModal] = useState(false);
   const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
   const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
+  const [autoIncomes, setAutoIncomes] = useState<AutoIncomeRule[]>([]);
+  const [autoBillIds, setAutoBillIds] = useState<string[]>([]);
+  const [autoSipIds, setAutoSipIds] = useState<string[]>([]);
+  const [autoLogs, setAutoLogs] = useState<string[]>([]);
+  const [showAutoIncomeModal, setShowAutoIncomeModal] = useState(false);
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
   const [period, setPeriod] = useState<Period>('month');
@@ -110,7 +115,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [dash, accs, cats, txs, invs, bdgs, gls, bls, dbts] = await Promise.all([
+      const [dash, accs, cats, txs, invs, bdgs, gls, bls, dbts, aIncs, aBills, aSips] = await Promise.all([
         api.getDashboard(period),
         api.listAccounts(),
         api.listCategories(),
@@ -125,6 +130,9 @@ export default function App() {
         api.listGoals(),
         api.listBills(),
         api.listDebts(),
+        api.listAutoIncomes(),
+        api.getAutoBillIds(),
+        api.getAutoSipIds(),
       ]);
       setDashboard(dash);
       setAccounts(accs);
@@ -135,6 +143,9 @@ export default function App() {
       setGoals(gls);
       setBills(bls);
       setDebts(dbts);
+      setAutoIncomes(aIncs);
+      setAutoBillIds(aBills);
+      setAutoSipIds(aSips);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unable to load offline data');
     } finally {
@@ -164,7 +175,25 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    loadAll();
+    (async () => {
+      try {
+        const logs = await api.runDailyAutomations();
+        if (logs.length > 0) setAutoLogs(logs);
+      } catch {
+        // ignore automation error
+      }
+      await loadAll();
+      if (cloudCfg) {
+        api
+          .syncWithCloud()
+          .then(async () => {
+            const updated = await api.getCloudSyncStatus();
+            setCloudCfg(updated);
+            await loadAll();
+          })
+          .catch(() => {});
+      }
+    })();
     (async () => {
       try {
         const pref = await AsyncStorage.getItem('vs_daily_alert_v1');
@@ -210,7 +239,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={[styles.container, styles.center]}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <ActivityIndicator size="large" color="#6366f1" />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -221,7 +250,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={styles.container}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <MobileAuthScreen onAuthenticated={(u) => setUser(u)} />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -232,7 +261,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={styles.container}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <PinLockScreen expectedPin={appPin} onUnlock={() => setPinLocked(false)} />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -433,6 +462,35 @@ export default function App() {
                     </View>
                   </ScrollView>
                 </View>
+
+                {autoLogs.length > 0 && (
+                  <View style={[styles.card, { borderColor: '#00B894' }]}>
+                    <Text style={{ color: '#00B894', fontWeight: '700', fontSize: 13 }}>
+                      Auto-Logged Today: {autoLogs.join(' · ')}
+                    </Text>
+                  </View>
+                )}
+
+                {(accounts.some((a) => a.type !== 'card' && Number(a.balance) < 1000) ||
+                  debts.some((d) => Number(d.remaining_amount) > 0 && d.due_date && (new Date(d.due_date).getTime() - Date.now()) / 86400000 <= 3) ||
+                  investments.some((i) => i.asset_type === 'fd' && i.maturity_date && (new Date(i.maturity_date).getTime() - Date.now()) / 86400000 <= 3)) && (
+                  <View style={[styles.card, { borderColor: '#FFB547' }]}>
+                    <Text style={{ color: '#b45309', fontWeight: '700', fontSize: 13 }}>
+                      Smart Alerts:{' '}
+                      {[
+                        ...accounts
+                          .filter((a) => a.type !== 'card' && Number(a.balance) < 1000)
+                          .map((a) => `${a.name} low (${fmtMoney(a.balance)})`),
+                        ...debts
+                          .filter((d) => Number(d.remaining_amount) > 0 && d.due_date && (new Date(d.due_date).getTime() - Date.now()) / 86400000 <= 3)
+                          .map((d) => `Debt due: ${d.person_name}`),
+                        ...investments
+                          .filter((i) => i.asset_type === 'fd' && i.maturity_date && (new Date(i.maturity_date).getTime() - Date.now()) / 86400000 <= 3)
+                          .map((i) => `FD maturing: ${i.name}`),
+                      ].join(' · ')}
+                    </Text>
+                  </View>
+                )}
 
                 {budgets.some((b) => Number(b.limit_amount) > 0 && Number(b.spent_amount) / Number(b.limit_amount) >= 0.8) && (
                   <View style={[styles.card, { borderColor: '#f43f5e' }]}>
@@ -783,24 +841,37 @@ export default function App() {
                           </Text>
                         </View>
                         {inv.asset_type === 'sip' && inv.sip_day && (
-                          <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                            <Text style={[styles.muted, { color: inv.is_sip_due ? '#f59e0b' : '#94a3b8' }]}>
+                          <View style={[styles.rowBetween, { marginTop: 6, flexWrap: 'wrap', gap: 6 }]}>
+                            <Text style={[styles.muted, { color: inv.is_sip_due ? '#FFB547' : '#64748B' }]}>
                               SIP Day {inv.sip_day} · {fmtMoney(inv.sip_amount || inv.avg_buy_price)}/mo
                             </Text>
-                            {inv.sip_last_paid_month === new Date().toISOString().slice(0, 7) ? (
-                              <Text style={{ color: '#10b981', fontSize: 12, fontWeight: '600' }}>Paid This Month</Text>
-                            ) : (
+                            <View style={styles.actionRow}>
                               <Pressable
-                                style={[styles.primaryBtn, { paddingVertical: 5, paddingHorizontal: 10 }]}
+                                style={autoSipIds.includes(inv.id) ? styles.primaryBtn : styles.secondaryBtn}
                                 onPress={async () => {
-                                  await api.paySipInstallment(inv.id);
-                                  await loadAll();
-                                  Alert.alert('SIP Paid', `${inv.name} monthly SIP recorded.`);
+                                  const next = await api.toggleAutoSip(inv.id);
+                                  setAutoSipIds(next);
                                 }}
                               >
-                                <Text style={[styles.primaryBtnText, { fontSize: 12 }]}>Pay SIP</Text>
+                                <Text style={[autoSipIds.includes(inv.id) ? styles.primaryBtnText : styles.secondaryBtnText, { fontSize: 12 }]}>
+                                  {autoSipIds.includes(inv.id) ? 'Auto-Pay: ON' : 'Auto-Pay: OFF'}
+                                </Text>
                               </Pressable>
-                            )}
+                              {inv.sip_last_paid_month === new Date().toISOString().slice(0, 7) ? (
+                                <Text style={{ color: '#00B894', fontSize: 12, fontWeight: '600', alignSelf: 'center' }}>Paid</Text>
+                              ) : (
+                                <Pressable
+                                  style={[styles.primaryBtn, { paddingVertical: 5, paddingHorizontal: 10 }]}
+                                  onPress={async () => {
+                                    await api.paySipInstallment(inv.id);
+                                    await loadAll();
+                                    Alert.alert('SIP Paid', `${inv.name} monthly SIP recorded.`);
+                                  }}
+                                >
+                                  <Text style={[styles.primaryBtnText, { fontSize: 12 }]}>Pay SIP</Text>
+                                </Pressable>
+                              )}
+                            </View>
                           </View>
                         )}
                         {inv.asset_type === 'fd' && (inv.interest_rate || inv.maturity_date) && (
@@ -1023,7 +1094,10 @@ export default function App() {
                         <View style={{ flex: 1, marginRight: 8 }}>
                           <Text style={styles.cardTitle}>{b.title}</Text>
                           <Text style={styles.muted}>
-                            Due Day {b.due_day} · {b.payment_method_name || 'No Account'}
+                            {b.repeat_days
+                              ? `Every ${b.repeat_days}d${b.next_due_date ? ` · Next due ${b.next_due_date}` : ''}`
+                              : `Due Day ${b.due_day}`}{' '}
+                            · {b.payment_method_name || 'No Account'}
                           </Text>
                         </View>
                         <Text style={[styles.statVal, { fontSize: 16 }]}>{fmtMoney(b.amount)}</Text>
@@ -1046,9 +1120,56 @@ export default function App() {
                           </Pressable>
                         )}
                         <Pressable
+                          style={autoBillIds.includes(b.id) ? styles.primaryBtn : styles.secondaryBtn}
+                          onPress={async () => {
+                            const next = await api.toggleAutoBill(b.id);
+                            setAutoBillIds(next);
+                          }}
+                        >
+                          <Text style={autoBillIds.includes(b.id) ? styles.primaryBtnText : styles.secondaryBtnText}>
+                            {autoBillIds.includes(b.id) ? 'Auto-Pay: ON' : 'Auto-Pay: OFF'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
                           style={styles.dangerBtn}
                           onPress={async () => {
                             await api.deleteBill(b.id);
+                            await loadAll();
+                          }}
+                        >
+                          <Text style={styles.dangerBtnText}>Delete</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))
+                )}
+
+                <View style={[styles.rowBetween, { marginTop: 14 }]}>
+                  <Text style={styles.sectionTitle}>{t('Auto-Credit Salary / Income', 'தானியங்கி மாத வருமானம்')}</Text>
+                  <Pressable style={styles.secondaryBtn} onPress={() => setShowAutoIncomeModal(true)}>
+                    <Text style={styles.secondaryBtnText}>+ Add Auto Income</Text>
+                  </Pressable>
+                </View>
+
+                {autoIncomes.length === 0 ? (
+                  <View style={styles.card}>
+                    <Text style={styles.muted}>No auto-credit salary/income rules yet.</Text>
+                  </View>
+                ) : (
+                  autoIncomes.map((r) => (
+                    <View key={r.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.cardTitle}>{r.title}</Text>
+                          <Text style={styles.muted}>Credits on Day {r.day_of_month} every month</Text>
+                        </View>
+                        <Text style={[styles.statVal, styles.incomeText, { fontSize: 16 }]}>{fmtMoney(r.amount)}</Text>
+                      </View>
+                      <View style={[styles.actionRow, { marginTop: 10 }]}>
+                        <Pressable
+                          style={styles.dangerBtn}
+                          onPress={async () => {
+                            await api.deleteAutoIncome(r.id);
                             await loadAll();
                           }}
                         >
@@ -1443,6 +1564,18 @@ export default function App() {
             }}
           />
         )}
+
+        {showAutoIncomeModal && (
+          <AddAutoIncomeModal
+            accounts={accounts}
+            categories={categories.filter((c) => c.type === 'income')}
+            onClose={() => setShowAutoIncomeModal(false)}
+            onSaved={async () => {
+              setShowAutoIncomeModal(false);
+              await loadAll();
+            }}
+          />
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -1582,6 +1715,7 @@ function AddBillModal({
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState('5');
+  const [repeatDays, setRepeatDays] = useState('');
   const [accId, setAccId] = useState(accounts[0]?.id || '');
   const [catId, setCatId] = useState(categories.find((c) => c.type === 'expense')?.id || '');
   const [busy, setBusy] = useState(false);
@@ -1589,6 +1723,7 @@ function AddBillModal({
   async function save() {
     const amt = Number(amount);
     const day = Number(dueDay);
+    const rep = repeatDays ? Number(repeatDays) : null;
     if (!title.trim() || !(amt > 0)) return;
     setBusy(true);
     try {
@@ -1596,6 +1731,7 @@ function AddBillModal({
         title: title.trim(),
         amount: amt,
         due_day: day || 1,
+        repeat_days: rep && rep > 0 ? rep : null,
         payment_method_id: accId || null,
         category_id: catId || null,
       });
@@ -1628,10 +1764,38 @@ function AddBillModal({
           <TextInput
             style={[styles.input, { marginBottom: 10 }]}
             placeholder="Due Day of Month (1 - 28)"
-            placeholderTextColor="#64748b"
+            placeholderTextColor="#64748B"
             keyboardType="number-pad"
             value={dueDay}
             onChangeText={setDueDay}
+          />
+          <Text style={[styles.muted, { marginBottom: 6 }]}>Repeat Cycle (for Recharge 84d / 93d):</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {[
+                { label: 'Monthly', val: '' },
+                { label: '28 Days', val: '28' },
+                { label: '84 Days', val: '84' },
+                { label: '93 Days', val: '93' },
+                { label: '365 Days', val: '365' },
+              ].map((opt) => (
+                <Pressable
+                  key={opt.label}
+                  style={[styles.pill, repeatDays === opt.val && styles.pillActive]}
+                  onPress={() => setRepeatDays(opt.val)}
+                >
+                  <Text style={[styles.pillText, repeatDays === opt.val && styles.pillTextActive]}>{opt.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Custom Repeat Days (optional, e.g. 93)"
+            placeholderTextColor="#64748B"
+            keyboardType="number-pad"
+            value={repeatDays}
+            onChangeText={setRepeatDays}
           />
           <Text style={[styles.muted, { marginBottom: 6 }]}>Pay From Account:</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
@@ -2027,6 +2191,98 @@ function SettleDebtModal({
             </Pressable>
             <Pressable style={styles.primaryBtn} onPress={save} disabled={busy}>
               <Text style={styles.primaryBtnText}>{busy ? 'Saving...' : 'Confirm'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function AddAutoIncomeModal({
+  accounts,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  accounts: Account[];
+  categories: Category[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [title, setTitle] = useState('Monthly Salary');
+  const [amount, setAmount] = useState('');
+  const [day, setDay] = useState('1');
+  const [accId, setAccId] = useState(accounts[0]?.id || '');
+  const [catId, setCatId] = useState(categories[0]?.id || '');
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    const amt = Number(amount);
+    if (!title.trim() || !(amt > 0) || !accId) return;
+    setBusy(true);
+    try {
+      await api.createAutoIncome({
+        title: title.trim(),
+        amount: amt,
+        day_of_month: Number(day || 1),
+        payment_method_id: accId,
+        category_id: catId || null,
+      });
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>Auto-Credit Monthly Income</Text>
+          <TextInput
+            style={[styles.input, { marginTop: 12, marginBottom: 10 }]}
+            placeholder="Title (e.g. Monthly Salary)"
+            placeholderTextColor="#64748B"
+            value={title}
+            onChangeText={setTitle}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Amount (₹)"
+            placeholderTextColor="#64748B"
+            keyboardType="numeric"
+            value={amount}
+            onChangeText={setAmount}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Payday of Month (1 - 28)"
+            placeholderTextColor="#64748B"
+            keyboardType="number-pad"
+            value={day}
+            onChangeText={setDay}
+          />
+          <Text style={[styles.muted, { marginBottom: 6 }]}>Credit To Account:</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {accounts.map((a) => (
+                <Pressable
+                  key={a.id}
+                  style={[styles.pill, accId === a.id && styles.pillActive]}
+                  onPress={() => setAccId(a.id)}
+                >
+                  <Text style={[styles.pillText, accId === a.id && styles.pillTextActive]}>{a.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={save} disabled={busy}>
+              <Text style={styles.primaryBtnText}>{busy ? 'Saving...' : 'Save Rule'}</Text>
             </Pressable>
           </View>
         </View>
@@ -3106,7 +3362,7 @@ function ContributeGoalModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0b0f19' },
+  container: { flex: 1, backgroundColor: '#F4F7FB' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: {
     flexDirection: 'row',
@@ -3115,36 +3371,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#26314a',
-    backgroundColor: '#131a2a',
+    borderBottomColor: '#DCE3EB',
+    backgroundColor: '#FFFFFF',
   },
-  headerTitle: { color: '#f1f5f9', fontSize: 21, fontWeight: '800' },
-  headerSub: { color: '#94a3b8', fontSize: 13, marginTop: 2 },
+  headerTitle: { color: '#102A43', fontSize: 21, fontWeight: '800' },
+  headerSub: { color: '#64748B', fontSize: 13, marginTop: 2 },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, gap: 14, paddingBottom: 28 },
   card: {
-    backgroundColor: '#131a2a',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#26314a',
+    borderColor: '#DCE3EB',
     borderRadius: 16,
     padding: 16,
   },
   twoCol: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   halfCard: { flex: 1 },
   actionRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  label: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
-  bigValue: { color: '#f1f5f9', fontSize: 30, fontWeight: '800', marginVertical: 6 },
-  statVal: { color: '#f1f5f9', fontSize: 18, fontWeight: '700', marginTop: 4 },
-  cardTitle: { color: '#f1f5f9', fontSize: 16, fontWeight: '700' },
-  muted: { color: '#94a3b8', fontSize: 13 },
-  sectionTitle: { color: '#f1f5f9', fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  label: { color: '#64748B', fontSize: 13, fontWeight: '600' },
+  bigValue: { color: '#102A43', fontSize: 30, fontWeight: '800', marginVertical: 6 },
+  statVal: { color: '#102A43', fontSize: 18, fontWeight: '700', marginTop: 4 },
+  cardTitle: { color: '#102A43', fontSize: 16, fontWeight: '700' },
+  muted: { color: '#64748B', fontSize: 13 },
+  sectionTitle: { color: '#102A43', fontSize: 18, fontWeight: '700', marginBottom: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  incomeText: { color: '#10b981' },
-  expenseText: { color: '#f43f5e' },
-  transferText: { color: '#38bdf8' },
+  incomeText: { color: '#00B894' },
+  expenseText: { color: '#FF647C' },
+  transferText: { color: '#6C63FF' },
   badge: {
-    color: '#a5b4fc',
-    backgroundColor: '#1a2338',
+    color: '#6C63FF',
+    backgroundColor: '#EEF2F7',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
@@ -3152,34 +3408,34 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'capitalize',
   },
-  primaryBtn: { backgroundColor: '#6366f1', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },
-  primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  primaryBtn: { backgroundColor: '#6C63FF', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },
+  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
   secondaryBtn: {
-    backgroundColor: '#1a2338',
+    backgroundColor: '#F4F7FB',
     borderWidth: 1,
-    borderColor: '#26314a',
+    borderColor: '#DCE3EB',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
   },
-  secondaryBtnText: { color: '#f1f5f9', fontWeight: '600', fontSize: 14 },
+  secondaryBtnText: { color: '#102A43', fontWeight: '600', fontSize: 14 },
   dangerBtn: {
-    backgroundColor: 'rgba(244, 63, 94, 0.16)',
+    backgroundColor: 'rgba(255, 100, 124, 0.14)',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
   },
-  dangerBtnText: { color: '#fda4af', fontWeight: '700', fontSize: 14 },
+  dangerBtnText: { color: '#FF647C', fontWeight: '700', fontSize: 14 },
   pillRow: { flexDirection: 'row', gap: 8, marginBottom: 10, flexWrap: 'wrap' },
-  pill: { backgroundColor: '#1a2338', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
-  pillActive: { backgroundColor: '#6366f1' },
-  pillText: { color: '#94a3b8', fontSize: 13, fontWeight: '700' },
-  pillTextActive: { color: '#fff' },
+  pill: { backgroundColor: '#EEF2F7', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
+  pillActive: { backgroundColor: '#6C63FF' },
+  pillText: { color: '#64748B', fontSize: 13, fontWeight: '700' },
+  pillTextActive: { color: '#FFFFFF' },
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: '#26314a',
-    backgroundColor: '#131a2a',
+    borderTopColor: '#DCE3EB',
+    backgroundColor: '#FFFFFF',
     paddingVertical: 10,
     paddingHorizontal: 8,
     gap: 6,
@@ -3191,29 +3447,29 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  tabItemActive: { backgroundColor: 'rgba(99, 102, 241, 0.18)' },
-  tabText: { color: '#94a3b8', fontSize: 15, fontWeight: '700' },
-  tabTextActive: { color: '#a5b4fc', fontWeight: '800' },
+  tabItemActive: { backgroundColor: 'rgba(108, 99, 255, 0.14)' },
+  tabText: { color: '#64748B', fontSize: 15, fontWeight: '700' },
+  tabTextActive: { color: '#6C63FF', fontWeight: '800' },
   progressTrack: {
     width: '100%',
     height: 8,
-    backgroundColor: '#0b0f19',
+    backgroundColor: '#E2E8F0',
     borderRadius: 999,
     overflow: 'hidden',
     marginTop: 8,
   },
   progressFill: { height: '100%', borderRadius: 999 },
-  errorBanner: { backgroundColor: 'rgba(244,63,94,0.18)', padding: 12, marginHorizontal: 16, marginTop: 10, borderRadius: 12 },
-  errorText: { color: '#fda4af', fontSize: 13 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 18 },
-  modalBox: { backgroundColor: '#131a2a', borderRadius: 18, padding: 20, borderWidth: 1, borderColor: '#26314a' },
+  errorBanner: { backgroundColor: 'rgba(255, 100, 124, 0.14)', padding: 12, marginHorizontal: 16, marginTop: 10, borderRadius: 12 },
+  errorText: { color: '#c92a42', fontSize: 13 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(16, 42, 67, 0.45)', justifyContent: 'center', padding: 18 },
+  modalBox: { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 20, borderWidth: 1, borderColor: '#DCE3EB' },
   input: {
-    backgroundColor: '#0b0f19',
+    backgroundColor: '#F4F7FB',
     borderWidth: 1,
-    borderColor: '#26314a',
+    borderColor: '#DCE3EB',
     borderRadius: 12,
     padding: 12,
     fontSize: 15,
-    color: '#f1f5f9',
+    color: '#102A43',
   },
 });

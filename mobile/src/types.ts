@@ -124,6 +124,8 @@ export interface BillReminder {
   payment_method_id?: string | null;
   payment_method_name?: string | null;
   is_paid_this_month: boolean;
+  repeat_days?: number | null;
+  next_due_date?: string | null;
 }
 
 export interface Debt {

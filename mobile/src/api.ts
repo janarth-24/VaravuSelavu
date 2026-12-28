@@ -24,7 +24,22 @@ const SESSION_KEY = 'vs_offline_session_v1';
 const SIGNED_OUT_KEY = 'vs_offline_signed_out_v1';
 const CLOUD_CFG_KEY = 'vs_cloud_sync_cfg_v1';
 const CLOUD_MAP_KEY = 'vs_cloud_sync_map_v1';
+const AUTO_INCOME_KEY = 'vs_auto_income_v1';
+const AUTO_BILLS_KEY = 'vs_auto_bills_v1';
+const AUTO_SIPS_KEY = 'vs_auto_sips_v1';
+const CAT_RULES_KEY = 'vs_cat_rules_v1';
 const DEFAULT_CLOUD_URL = 'https://money-tracker-api-ir5s.onrender.com';
+
+export interface AutoIncomeRule {
+  id: string;
+  user_id: string;
+  title: string;
+  amount: number;
+  day_of_month: number;
+  payment_method_id: string;
+  category_id?: string | null;
+  last_credited_month?: string | null;
+}
 
 export interface CloudSyncConfig {
   email: string;
@@ -167,6 +182,8 @@ interface StoredBill {
   category_id?: string | null;
   payment_method_id?: string | null;
   last_paid_month?: string | null; // YYYY-MM
+  repeat_days?: number | null;
+  last_paid_date?: string | null; // YYYY-MM-DD
 }
 
 interface OfflineDB {
@@ -717,6 +734,25 @@ export const api = {
     };
     db.transactions.push(tx);
     await saveDB(db);
+    if (data.category_id && data.notes) {
+      const words = data.notes
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !/^\d+$/.test(w));
+      if (words.length > 0) {
+        try {
+          const rawRules = await AsyncStorage.getItem(CAT_RULES_KEY);
+          const rules: Record<string, string> = rawRules ? JSON.parse(rawRules) : {};
+          for (const w of words.slice(0, 3)) {
+            rules[w] = data.category_id;
+          }
+          await AsyncStorage.setItem(CAT_RULES_KEY, JSON.stringify(rules));
+        } catch {
+          // ignore
+        }
+      }
+    }
     return serializeTx(tx, db);
   },
 
@@ -1059,29 +1095,48 @@ export const api = {
   listBills: async (): Promise<BillReminder[]> => {
     const userId = requireUserId();
     const db = await loadDB();
-    const curMonth = new Date().toISOString().slice(0, 7);
+    const now = new Date();
+    const curMonth = now.toISOString().slice(0, 7);
+    const todayIso = now.toISOString().slice(0, 10);
     const catMap = Object.fromEntries(db.categories.filter((c) => c.user_id === userId).map((c) => [c.id, c.name]));
     const accMap = Object.fromEntries(db.accounts.filter((a) => a.user_id === userId).map((a) => [a.id, a.name]));
     return db.bills
       .filter((b) => b.user_id === userId)
       .sort((a, b) => a.due_day - b.due_day)
-      .map((b) => ({
-        id: b.id,
-        title: b.title,
-        amount: b.amount.toFixed(2),
-        due_day: b.due_day,
-        category_id: b.category_id || null,
-        category_name: b.category_id ? catMap[b.category_id] || null : null,
-        payment_method_id: b.payment_method_id || null,
-        payment_method_name: b.payment_method_id ? accMap[b.payment_method_id] || null : null,
-        is_paid_this_month: b.last_paid_month === curMonth,
-      }));
+      .map((b) => {
+        let nextDue: string | null = null;
+        let isPaid = b.last_paid_month === curMonth;
+        if (b.repeat_days && b.repeat_days > 0) {
+          if (b.last_paid_date) {
+            const d = new Date(`${b.last_paid_date}T00:00:00Z`);
+            d.setUTCDate(d.getUTCDate() + b.repeat_days);
+            nextDue = d.toISOString().slice(0, 10);
+            isPaid = todayIso < nextDue;
+          } else {
+            isPaid = false;
+          }
+        }
+        return {
+          id: b.id,
+          title: b.title,
+          amount: b.amount.toFixed(2),
+          due_day: b.due_day,
+          category_id: b.category_id || null,
+          category_name: b.category_id ? catMap[b.category_id] || null : null,
+          payment_method_id: b.payment_method_id || null,
+          payment_method_name: b.payment_method_id ? accMap[b.payment_method_id] || null : null,
+          is_paid_this_month: isPaid,
+          repeat_days: b.repeat_days ?? null,
+          next_due_date: nextDue,
+        };
+      });
   },
 
   createBill: async (data: {
     title: string;
     amount: number;
     due_day: number;
+    repeat_days?: number | null;
     category_id?: string | null;
     payment_method_id?: string | null;
   }): Promise<BillReminder> => {
@@ -1093,9 +1148,11 @@ export const api = {
       title: data.title.trim(),
       amount: data.amount,
       due_day: Math.min(28, Math.max(1, Math.round(data.due_day))),
+      repeat_days: data.repeat_days && data.repeat_days > 0 ? Math.round(data.repeat_days) : null,
       category_id: data.category_id || null,
       payment_method_id: data.payment_method_id || null,
       last_paid_month: null,
+      last_paid_date: null,
     };
     db.bills.push(b);
     await saveDB(db);
@@ -1107,6 +1164,8 @@ export const api = {
       category_id: b.category_id,
       payment_method_id: b.payment_method_id,
       is_paid_this_month: false,
+      repeat_days: b.repeat_days ?? null,
+      next_due_date: null,
     };
   },
 
@@ -1115,8 +1174,10 @@ export const api = {
     const db = await loadDB();
     const b = db.bills.find((x) => x.id === id && x.user_id === userId);
     if (!b) throw new Error('Bill reminder not found');
-    const curMonth = new Date().toISOString().slice(0, 7);
+    const now = new Date();
+    const curMonth = now.toISOString().slice(0, 7);
     b.last_paid_month = curMonth;
+    b.last_paid_date = now.toISOString().slice(0, 10);
     if (b.payment_method_id) {
       const acc = db.accounts.find((a) => a.id === b.payment_method_id && a.user_id === userId);
       if (acc) acc.balance -= b.amount;
@@ -1128,10 +1189,16 @@ export const api = {
       type: 'expense',
       category_id: b.category_id || null,
       payment_method_id: b.payment_method_id || null,
-      tx_date: new Date().toISOString(),
+      tx_date: now.toISOString(),
       notes: `Bill Paid: ${b.title}`,
     });
     await saveDB(db);
+    let nextDue: string | null = null;
+    if (b.repeat_days && b.repeat_days > 0) {
+      const d = new Date(`${b.last_paid_date}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + b.repeat_days);
+      nextDue = d.toISOString().slice(0, 10);
+    }
     return {
       id: b.id,
       title: b.title,
@@ -1140,6 +1207,8 @@ export const api = {
       category_id: b.category_id || null,
       payment_method_id: b.payment_method_id || null,
       is_paid_this_month: true,
+      repeat_days: b.repeat_days ?? null,
+      next_due_date: nextDue,
     };
   },
 
@@ -1291,6 +1360,20 @@ export const api = {
     };
     let matchedCat = cats.find((c) => lower.includes(c.name.toLowerCase()));
     if (!matchedCat) {
+      try {
+        const rawRules = await AsyncStorage.getItem(CAT_RULES_KEY);
+        const rules: Record<string, string> = rawRules ? JSON.parse(rawRules) : {};
+        for (const [kw, catId] of Object.entries(rules)) {
+          if (lower.includes(kw)) {
+            matchedCat = cats.find((c) => c.id === catId);
+            if (matchedCat) break;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (!matchedCat) {
       for (const [grp, words] of Object.entries(kwMap)) {
         if (words.some((w) => lower.includes(w))) {
           matchedCat = cats.find((c) => c.name.toLowerCase().includes(grp));
@@ -1370,6 +1453,137 @@ export const api = {
     mergeList(db.bills, parsed.bills);
     await saveDB(db);
     return { restored };
+  },
+
+  listAutoIncomes: async (): Promise<AutoIncomeRule[]> => {
+    const userId = requireUserId();
+    try {
+      const raw = await AsyncStorage.getItem(AUTO_INCOME_KEY);
+      const all = raw ? (JSON.parse(raw) as AutoIncomeRule[]) : [];
+      return all.filter((r) => r.user_id === userId);
+    } catch {
+      return [];
+    }
+  },
+
+  createAutoIncome: async (data: {
+    title: string;
+    amount: number;
+    day_of_month: number;
+    payment_method_id: string;
+    category_id?: string | null;
+  }): Promise<AutoIncomeRule> => {
+    const userId = requireUserId();
+    const raw = await AsyncStorage.getItem(AUTO_INCOME_KEY);
+    const all = raw ? (JSON.parse(raw) as AutoIncomeRule[]) : [];
+    const rule: AutoIncomeRule = {
+      id: uid(),
+      user_id: userId,
+      title: data.title.trim(),
+      amount: data.amount,
+      day_of_month: Math.min(28, Math.max(1, Math.round(data.day_of_month))),
+      payment_method_id: data.payment_method_id,
+      category_id: data.category_id ?? null,
+      last_credited_month: null,
+    };
+    all.push(rule);
+    await AsyncStorage.setItem(AUTO_INCOME_KEY, JSON.stringify(all));
+    return rule;
+  },
+
+  deleteAutoIncome: async (id: string): Promise<void> => {
+    const userId = requireUserId();
+    const raw = await AsyncStorage.getItem(AUTO_INCOME_KEY);
+    const all = raw ? (JSON.parse(raw) as AutoIncomeRule[]) : [];
+    await AsyncStorage.setItem(
+      AUTO_INCOME_KEY,
+      JSON.stringify(all.filter((r) => !(r.id === id && r.user_id === userId)))
+    );
+  },
+
+  getAutoBillIds: async (): Promise<string[]> => {
+    try {
+      const raw = await AsyncStorage.getItem(AUTO_BILLS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  toggleAutoBill: async (billId: string): Promise<string[]> => {
+    const ids = await api.getAutoBillIds();
+    const next = ids.includes(billId) ? ids.filter((x) => x !== billId) : [...ids, billId];
+    await AsyncStorage.setItem(AUTO_BILLS_KEY, JSON.stringify(next));
+    return next;
+  },
+
+  getAutoSipIds: async (): Promise<string[]> => {
+    try {
+      const raw = await AsyncStorage.getItem(AUTO_SIPS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  toggleAutoSip: async (invId: string): Promise<string[]> => {
+    const ids = await api.getAutoSipIds();
+    const next = ids.includes(invId) ? ids.filter((x) => x !== invId) : [...ids, invId];
+    await AsyncStorage.setItem(AUTO_SIPS_KEY, JSON.stringify(next));
+    return next;
+  },
+
+  runDailyAutomations: async (): Promise<string[]> => {
+    const userId = requireUserId();
+    const now = new Date();
+    const todayDay = now.getDate();
+    const curMonth = now.toISOString().slice(0, 7);
+    const logs: string[] = [];
+
+    // 1. Auto-Pay Bills
+    const autoBillIds = await api.getAutoBillIds();
+    const bills = await api.listBills();
+    for (const b of bills) {
+      const isDue = b.repeat_days ? !b.is_paid_this_month : todayDay >= b.due_day && !b.is_paid_this_month;
+      if (autoBillIds.includes(b.id) && isDue) {
+        await api.payBill(b.id);
+        logs.push(`Auto-paid Bill: ${b.title} (${fmtMoney(b.amount)})`);
+      }
+    }
+
+    // 2. Auto-Pay SIPs
+    const autoSipIds = await api.getAutoSipIds();
+    const invs = await api.listInvestments();
+    for (const inv of invs) {
+      if (inv.asset_type === 'sip' && autoSipIds.includes(inv.id) && inv.is_sip_due) {
+        await api.paySipInstallment(inv.id);
+        logs.push(`Auto-paid SIP: ${inv.name} (${fmtMoney(inv.sip_amount || inv.avg_buy_price)})`);
+      }
+    }
+
+    // 3. Auto-Credit Salary / Recurring Income
+    const rawInc = await AsyncStorage.getItem(AUTO_INCOME_KEY);
+    const rules = rawInc ? (JSON.parse(rawInc) as AutoIncomeRule[]) : [];
+    let rulesChanged = false;
+    for (const r of rules) {
+      if (r.user_id === userId && todayDay >= r.day_of_month && r.last_credited_month !== curMonth) {
+        await api.createTransaction({
+          amount: r.amount,
+          type: 'income',
+          category_id: r.category_id ?? null,
+          payment_method_id: r.payment_method_id,
+          tx_date: now.toISOString(),
+          notes: `Auto-Credit: ${r.title}`,
+        });
+        r.last_credited_month = curMonth;
+        rulesChanged = true;
+        logs.push(`Auto-credited Income: ${r.title} (${fmtMoney(r.amount)})`);
+      }
+    }
+    if (rulesChanged) {
+      await AsyncStorage.setItem(AUTO_INCOME_KEY, JSON.stringify(rules));
+    }
+    return logs;
   },
 
   getCloudSyncStatus: async (): Promise<CloudSyncConfig | null> => {

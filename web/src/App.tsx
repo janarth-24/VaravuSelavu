@@ -89,6 +89,25 @@ function isWebSipDue(inv: Investment, meta?: WebSipMeta): boolean {
   return now.getDate() >= meta.sipDay && meta.lastPaidMonth !== curMonth;
 }
 
+interface WebBillRepeatMeta {
+  repeatDays: number;
+  lastPaidDate?: string | null;
+}
+const WEB_BILL_REPEAT_KEY = 'vs_web_bill_repeat_v1';
+function getWebBillRepeatMap(): Record<string, WebBillRepeatMeta> {
+  try {
+    const raw = localStorage.getItem(WEB_BILL_REPEAT_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, WebBillRepeatMeta>) : {};
+  } catch {
+    return {};
+  }
+}
+function saveWebBillRepeat(billId: string, meta: WebBillRepeatMeta) {
+  const m = getWebBillRepeatMap();
+  m[billId] = meta;
+  localStorage.setItem(WEB_BILL_REPEAT_KEY, JSON.stringify(m));
+}
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(() => (getStoredToken() ? getStoredUser() : null));
   const [page, setPage] = useState<Page>('dashboard');
@@ -117,6 +136,7 @@ export default function App() {
   const [showDebtModal, setShowDebtModal] = useState(false);
   const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
   const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
+  const [billRepeatMap, setBillRepeatMap] = useState<Record<string, WebBillRepeatMeta>>(() => getWebBillRepeatMap());
 
   const now = new Date();
   const [budgetMonth] = useState(now.getMonth() + 1);
@@ -325,6 +345,33 @@ export default function App() {
                     }
                   }}
                 />
+
+                {(accounts.some((a) => a.type !== 'card' && Number(a.balance) < 1000) ||
+                  debts.some((d) => Number(d.remaining_amount) > 0 && d.due_date && (new Date(d.due_date).getTime() - Date.now()) / 86400000 <= 3) ||
+                  investments.some((i) => i.asset_type === 'fd' && i.maturity_date && (new Date(i.maturity_date).getTime() - Date.now()) / 86400000 <= 3)) && (
+                  <div
+                    className="card"
+                    style={{
+                      marginBottom: 16,
+                      padding: '10px 14px',
+                      borderColor: 'rgba(255, 181, 71, 0.7)',
+                      fontSize: '0.86rem',
+                    }}
+                  >
+                    <strong style={{ color: '#b45309' }}>Smart Alerts:</strong>{' '}
+                    {[
+                      ...accounts
+                        .filter((a) => a.type !== 'card' && Number(a.balance) < 1000)
+                        .map((a) => `${a.name} low (${fmtMoney(a.balance)})`),
+                      ...debts
+                        .filter((d) => Number(d.remaining_amount) > 0 && d.due_date && (new Date(d.due_date).getTime() - Date.now()) / 86400000 <= 3)
+                        .map((d) => `Debt due: ${d.person_name}`),
+                      ...investments
+                        .filter((i) => i.asset_type === 'fd' && i.maturity_date && (new Date(i.maturity_date).getTime() - Date.now()) / 86400000 <= 3)
+                        .map((i) => `FD maturing: ${i.name}`),
+                    ].join(' · ')}
+                  </div>
+                )}
 
                 {budgets.some((b) => Number(b.limit_amount) > 0 && Number(b.spent_amount) / Number(b.limit_amount) >= 0.8) && (
                   <div
@@ -1144,43 +1191,69 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody>
-                      {bills.map((bill) => (
-                        <tr key={bill.id}>
-                          <td><strong>{bill.title}</strong></td>
-                          <td>Every {bill.due_day}th</td>
-                          <td>{fmtMoney(bill.amount)}</td>
-                          <td>{bill.payment_method_name || '—'}</td>
-                          <td>
-                            <span className={`badge ${bill.is_paid_this_month ? 'badge-income' : 'badge-expense'}`}>
-                              {bill.is_paid_this_month ? 'Paid' : 'Due'}
-                            </span>
-                          </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              {!bill.is_paid_this_month && (
+                      {bills.map((bill) => {
+                        const rMeta = billRepeatMap[bill.id];
+                        let nextDueStr: string | null = null;
+                        let paidStatus = bill.is_paid_this_month;
+                        if (rMeta?.repeatDays && rMeta.repeatDays > 0) {
+                          if (rMeta.lastPaidDate) {
+                            const d = new Date(`${rMeta.lastPaidDate}T00:00:00Z`);
+                            d.setUTCDate(d.getUTCDate() + rMeta.repeatDays);
+                            nextDueStr = d.toISOString().slice(0, 10);
+                            paidStatus = new Date().toISOString().slice(0, 10) < nextDueStr;
+                          } else {
+                            paidStatus = false;
+                          }
+                        }
+                        return (
+                          <tr key={bill.id}>
+                            <td><strong>{bill.title}</strong></td>
+                            <td>
+                              {rMeta?.repeatDays
+                                ? `Every ${rMeta.repeatDays}d${nextDueStr ? ` (Next: ${nextDueStr})` : ''}`
+                                : `Every ${bill.due_day}th`}
+                            </td>
+                            <td>{fmtMoney(bill.amount)}</td>
+                            <td>{bill.payment_method_name || '—'}</td>
+                            <td>
+                              <span className={`badge ${paidStatus ? 'badge-income' : 'badge-expense'}`}>
+                                {paidStatus ? 'Paid' : 'Due'}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                {!paidStatus && (
+                                  <button
+                                    className="btn btn-primary btn-sm"
+                                    onClick={async () => {
+                                      await api.payBill(bill.id);
+                                      if (rMeta?.repeatDays) {
+                                        saveWebBillRepeat(bill.id, {
+                                          ...rMeta,
+                                          lastPaidDate: new Date().toISOString().slice(0, 10),
+                                        });
+                                        setBillRepeatMap(getWebBillRepeatMap());
+                                      }
+                                      await loadAll();
+                                    }}
+                                  >
+                                    Pay Now
+                                  </button>
+                                )}
                                 <button
-                                  className="btn btn-primary btn-sm"
+                                  className="btn btn-danger"
                                   onClick={async () => {
-                                    await api.payBill(bill.id);
+                                    await api.deleteBill(bill.id);
                                     await loadAll();
                                   }}
                                 >
-                                  Pay Now
+                                  <Trash2 size={14} />
                                 </button>
-                              )}
-                              <button
-                                className="btn btn-danger"
-                                onClick={async () => {
-                                  await api.deleteBill(bill.id);
-                                  await loadAll();
-                                }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1384,6 +1457,7 @@ export default function App() {
           onClose={() => setShowBillModal(false)}
           onSaved={async () => {
             setShowBillModal(false);
+            setBillRepeatMap(getWebBillRepeatMap());
             await loadAll();
           }}
         />
@@ -2331,6 +2405,7 @@ function BillModal({
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState('5');
+  const [repeatDays, setRepeatDays] = useState('');
   const [categoryId, setCategoryId] = useState(categories[0]?.id || '');
   const [accountId, setAccountId] = useState(accounts[0]?.id || '');
   const [err, setErr] = useState<string | null>(null);
@@ -2338,13 +2413,16 @@ function BillModal({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await api.createBill({
+      const created = await api.createBill({
         title,
         amount: Number(amount),
         due_day: Number(dueDay),
         category_id: categoryId || null,
         payment_method_id: accountId || null,
       });
+      if (repeatDays && Number(repeatDays) > 0) {
+        saveWebBillRepeat(created.id, { repeatDays: Math.round(Number(repeatDays)), lastPaidDate: null });
+      }
       await onSaved();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed');
@@ -2375,6 +2453,34 @@ function BillModal({
               <label>Due Day (1–31)</label>
               <input type="number" min="1" max="31" required value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
             </div>
+          </div>
+          <div className="field">
+            <label>Repeat Cycle (for Recharge: 28 / 84 / 93 / 365 days, leave blank for Monthly)</label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+              {[
+                { label: 'Monthly', val: '' },
+                { label: '28d', val: '28' },
+                { label: '84d', val: '84' },
+                { label: '93d', val: '93' },
+                { label: '365d', val: '365' },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  className={`btn btn-sm ${repeatDays === opt.val ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setRepeatDays(opt.val)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number"
+              min="1"
+              placeholder="Custom repeat days (e.g. 93)"
+              value={repeatDays}
+              onChange={(e) => setRepeatDays(e.target.value)}
+            />
           </div>
           <div className="form-grid">
             <div className="field">
