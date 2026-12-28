@@ -680,6 +680,51 @@ export default function App() {
                   </View>
                 </View>
 
+                {investments.some((i) => i.asset_type === 'sip' && i.sip_day) && (
+                  <View style={[styles.card, { borderColor: '#6366f1' }]}>
+                    <Text style={{ color: '#818cf8', fontWeight: '700', fontSize: 13 }}>
+                      Active Monthly SIPs:{' '}
+                      {investments.filter((i) => i.asset_type === 'sip' && i.sip_day).length} SIP(s) ·{' '}
+                      {fmtMoney(
+                        investments
+                          .filter((i) => i.asset_type === 'sip' && i.sip_day)
+                          .reduce((s, i) => s + Number(i.sip_amount || i.avg_buy_price || 0), 0)
+                      )}
+                      /mo
+                    </Text>
+                  </View>
+                )}
+
+                {investments.length > 0 && (() => {
+                  const totalVal = investments.reduce((s, i) => s + Number(i.current_value || 0), 0);
+                  if (totalVal <= 0) return null;
+                  const byType: Record<string, number> = {};
+                  for (const i of investments) {
+                    byType[i.asset_type] = (byType[i.asset_type] || 0) + Number(i.current_value || 0);
+                  }
+                  return (
+                    <View style={styles.card}>
+                      <Text style={styles.sectionTitle}>Portfolio Allocation</Text>
+                      {Object.entries(byType).map(([type, val]) => {
+                        const pct = Math.round((val / totalVal) * 100);
+                        return (
+                          <View key={type} style={{ marginTop: 8 }}>
+                            <View style={styles.rowBetween}>
+                              <Text style={styles.cardTitle}>{type.replace('_', ' ').toUpperCase()}</Text>
+                              <Text style={styles.muted}>
+                                {fmtMoney(val)} ({pct}%)
+                              </Text>
+                            </View>
+                            <View style={styles.progressTrack}>
+                              <View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: '#6366f1' }]} />
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })()}
+
                 {investments.length === 0 ? (
                   <View style={styles.card}>
                     <Text style={[styles.muted, { marginBottom: 10 }]}>
@@ -757,6 +802,17 @@ export default function App() {
                               </Pressable>
                             )}
                           </View>
+                        )}
+                        {inv.asset_type === 'fd' && (inv.interest_rate || inv.maturity_date) && (
+                          <Text style={[styles.muted, { marginTop: 6 }]}>
+                            {inv.interest_rate ? `${inv.interest_rate}% p.a.` : ''}
+                            {inv.maturity_date
+                              ? ` · Matures ${new Date(inv.maturity_date).toLocaleDateString()} (${Math.max(
+                                  0,
+                                  Math.ceil((new Date(inv.maturity_date).getTime() - Date.now()) / 86400000)
+                                )}d)`
+                              : ''}
+                          </Text>
                         )}
                         <View style={[styles.actionRow, { marginTop: 12 }]}>
                           <Pressable style={styles.secondaryBtn} onPress={() => setTradeTarget(inv)}>

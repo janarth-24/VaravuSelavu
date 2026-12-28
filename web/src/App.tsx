@@ -667,25 +667,65 @@ export default function App() {
               <div className="grid-4">
                 <div className="card">
                   <div className="stat-label">Total Invested</div>
-                  <div className="stat-value">{fmtMoney(dashboard.total_invested)}</div>
+                  <div className="stat-value">{hideBalances ? '₹••••••' : fmtMoney(dashboard.total_invested)}</div>
                 </div>
                 <div className="card">
                   <div className="stat-label">Current Value</div>
-                  <div className="stat-value">{fmtMoney(dashboard.portfolio_value)}</div>
+                  <div className="stat-value">{hideBalances ? '₹••••••' : fmtMoney(dashboard.portfolio_value)}</div>
                 </div>
                 <div className="card">
                   <div className="stat-label">Unrealized P&amp;L</div>
                   <div className={`stat-value ${Number(dashboard.unrealized_pnl) >= 0 ? 'text-income' : 'text-expense'}`}>
-                    {fmtMoney(dashboard.unrealized_pnl)}
+                    {hideBalances ? '••••' : fmtMoney(dashboard.unrealized_pnl)}
                   </div>
                 </div>
                 <div className="card">
-                  <div className="stat-label">Return %</div>
+                  <div className="stat-label">Return % / Est. XIRR</div>
                   <div className={`stat-value ${dashboard.pnl_percent >= 0 ? 'text-income' : 'text-expense'}`}>
                     {dashboard.pnl_percent >= 0 ? '+' : ''}
                     {dashboard.pnl_percent}%
                   </div>
+                  <div className="stat-sub">
+                    Dividends: {hideBalances ? '••••' : fmtMoney(investmentTxs.filter((t) => t.action === 'dividend').reduce((s, t) => s + Number(t.total_amount), 0))}
+                  </div>
                 </div>
+              </div>
+            )}
+
+            {investments.some((i) => i.asset_type === 'sip' && sipMap[i.id]) && (
+              <div className="card" style={{ marginBottom: 18, padding: '12px 16px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <strong style={{ color: '#818cf8' }}>Active Monthly SIPs:</strong>{' '}
+                  {investments.filter((i) => i.asset_type === 'sip' && sipMap[i.id]).length} SIP(s) · Total Commitment:{' '}
+                  <strong>
+                    {fmtMoney(
+                      investments
+                        .filter((i) => i.asset_type === 'sip' && sipMap[i.id])
+                        .reduce((s, i) => s + Number(sipMap[i.id]?.sipAmount || 0), 0)
+                    )}
+                    /mo
+                  </strong>
+                </div>
+                <div className="page-subtitle">
+                  Next due days:{' '}
+                  {investments
+                    .filter((i) => i.asset_type === 'sip' && sipMap[i.id])
+                    .map((i) => `${i.name} (${sipMap[i.id].sipDay}th)`)
+                    .join(', ')}
+                </div>
+              </div>
+            )}
+
+            {dashboard && dashboard.asset_allocation.length > 0 && (
+              <div className="card" style={{ marginBottom: 18 }}>
+                <h3 style={{ marginBottom: 12, fontSize: '1.05rem' }}>Portfolio Allocation</h3>
+                <SvgDonutChart
+                  slices={dashboard.asset_allocation.map((a, idx) => ({
+                    label: ASSET_LABELS[a.asset_type as AssetType] || a.asset_type,
+                    value: Number(a.value),
+                    color: ['#6366f1', '#10b981', '#f59e0b', '#06b6d4', '#f43f5e', '#a855f7'][idx % 6],
+                  }))}
+                />
               </div>
             )}
 
@@ -755,6 +795,17 @@ export default function App() {
                                 <div className="page-subtitle" style={{ fontSize: '0.75rem', marginTop: 2 }}>
                                   SIP Day {sMeta.sipDay} · {fmtMoney(sMeta.sipAmount)}/mo{' '}
                                   {sMeta.lastPaidMonth === curMonth ? '· Paid' : ''}
+                                </div>
+                              )}
+                              {inv.asset_type === 'fd' && (inv.interest_rate || inv.maturity_date) && (
+                                <div className="page-subtitle" style={{ fontSize: '0.75rem', marginTop: 2 }}>
+                                  {inv.interest_rate ? `${inv.interest_rate}% p.a.` : ''}
+                                  {inv.maturity_date
+                                    ? ` · Matures ${new Date(inv.maturity_date).toLocaleDateString()} (${Math.max(
+                                        0,
+                                        Math.ceil((new Date(inv.maturity_date).getTime() - Date.now()) / 86400000)
+                                      )}d)`
+                                    : ''}
                                 </div>
                               )}
                             </td>
