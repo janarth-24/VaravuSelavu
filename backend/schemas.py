@@ -117,7 +117,7 @@ class BudgetOut(BaseModel):
 
 
 # --- Investments ---
-AssetType = Literal["stock", "mutual_fund", "etf", "crypto", "fd", "gold", "real_estate", "other"]
+AssetType = Literal["stock", "mutual_fund", "sip", "etf", "crypto", "fd", "gold", "real_estate", "other"]
 InvestmentAction = Literal["buy", "sell", "dividend"]
 
 

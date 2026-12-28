@@ -47,7 +47,7 @@ Notifications.setNotificationHandler({
 
 type Tab = 'dashboard' | 'transactions' | 'investments' | 'accounts';
 
-const ASSET_TYPES: AssetType[] = ['stock', 'mutual_fund', 'etf', 'crypto', 'fd', 'gold', 'real_estate', 'other'];
+const ASSET_TYPES: AssetType[] = ['stock', 'mutual_fund', 'sip', 'etf', 'crypto', 'fd', 'gold', 'real_estate', 'other'];
 
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);

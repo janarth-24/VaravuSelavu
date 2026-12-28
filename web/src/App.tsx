@@ -46,6 +46,7 @@ const PERIOD_LABELS: Record<Period, string> = {
 const ASSET_LABELS: Record<AssetType, string> = {
   stock: 'Stocks',
   mutual_fund: 'Mutual Funds',
+  sip: 'SIP',
   etf: 'ETFs',
   crypto: 'Crypto',
   fd: 'Fixed Deposit',

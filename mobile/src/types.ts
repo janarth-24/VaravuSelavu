@@ -12,7 +12,7 @@ export interface AuthResponse {
   user: AuthUser;
 }
 export type AccountType = 'cash' | 'bank' | 'upi' | 'card' | 'wallet';
-export type AssetType = 'stock' | 'mutual_fund' | 'etf' | 'crypto' | 'fd' | 'gold' | 'real_estate' | 'other';
+export type AssetType = 'stock' | 'mutual_fund' | 'sip' | 'etf' | 'crypto' | 'fd' | 'gold' | 'real_estate' | 'other';
 export type InvestmentAction = 'buy' | 'sell' | 'dividend';
 
 export interface Account {

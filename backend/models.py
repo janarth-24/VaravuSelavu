@@ -111,7 +111,7 @@ class Investment(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     name = Column(String(100), nullable=False)
     symbol = Column(String(20), nullable=True)
-    asset_type = Column(String(20), nullable=False)  # stock, mutual_fund, etf, crypto, fd, gold, real_estate, other
+    asset_type = Column(String(20), nullable=False)  # stock, mutual_fund, sip, etf, crypto, fd, gold, real_estate, other
     quantity = Column(Numeric(16, 6), nullable=False, default=0)
     avg_buy_price = Column(Numeric(14, 2), nullable=False, default=0)
     current_price = Column(Numeric(14, 2), nullable=False, default=0)
