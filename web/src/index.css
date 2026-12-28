@@ -1,26 +1,26 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --primary: #102A43;
+  --primary: #0b0f19;
   --secondary: #00B894;
   --accent: #6C63FF;
-  --primary-hover: #1B3B5A;
+  --primary-hover: #5a52e0;
 
-  --background: #F4F7FB;
-  --bg: #F4F7FB;
-  --surface: #FFFFFF;
-  --surface-2: #EEF2F7;
+  --background: #0b0f19;
+  --bg: #0b0f19;
+  --surface: #131a2a;
+  --surface-2: #1a2338;
 
   --income: #00B894;
   --expense: #FF647C;
-  --transfer: #6C63FF;
+  --transfer: #38bdf8;
   --warning: #FFB547;
 
-  --text-primary: #102A43;
-  --text: #102A43;
-  --text-secondary: #64748B;
-  --muted: #64748B;
-  --border: #DCE3EB;
+  --text-primary: #f1f5f9;
+  --text: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --muted: #94a3b8;
+  --border: #26314a;
 }
 
 * {
@@ -118,8 +118,8 @@ button, input, select, textarea {
 }
 
 .nav-btn.active {
-  background: rgba(108, 99, 255, 0.12);
-  color: var(--accent);
+  background: rgba(108, 99, 255, 0.16);
+  color: #a5b4fc;
   font-weight: 600;
 }
 
@@ -225,7 +225,7 @@ button, input, select, textarea {
   border-color: var(--border);
   color: var(--text-primary);
 }
-.btn-secondary:hover { background: #e2e8f0; }
+.btn-secondary:hover { background: #232f4a; }
 
 .btn-danger {
   background: rgba(255, 100, 124, 0.14);
@@ -355,7 +355,7 @@ tr:last-child td { border-bottom: none; }
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(16, 42, 67, 0.45);
+  background: rgba(5, 8, 15, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -372,7 +372,6 @@ tr:last-child td { border-bottom: none; }
   max-width: 520px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 20px 45px rgba(16, 42, 67, 0.14);
 }
 
 .modal-header {
@@ -383,9 +382,9 @@ tr:last-child td { border-bottom: none; }
 }
 
 .alert-error {
-  background: rgba(255, 100, 124, 0.12);
+  background: rgba(255, 100, 124, 0.14);
   border: 1px solid rgba(255, 100, 124, 0.35);
-  color: #c92a42;
+  color: #fda4af;
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 0.86rem;

@@ -239,7 +239,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={[styles.container, styles.center]}>
-          <StatusBar style="dark" />
+          <StatusBar style="light" />
           <ActivityIndicator size="large" color="#6366f1" />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -250,7 +250,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={styles.container}>
-          <StatusBar style="dark" />
+          <StatusBar style="light" />
           <MobileAuthScreen onAuthenticated={(u) => setUser(u)} />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -261,7 +261,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={styles.container}>
-          <StatusBar style="dark" />
+          <StatusBar style="light" />
           <PinLockScreen expectedPin={appPin} onUnlock={() => setPinLocked(false)} />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -3362,7 +3362,7 @@ function ContributeGoalModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F4F7FB' },
+  container: { flex: 1, backgroundColor: '#0b0f19' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: {
     flexDirection: 'row',
@@ -3371,36 +3371,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#DCE3EB',
-    backgroundColor: '#FFFFFF',
+    borderBottomColor: '#26314a',
+    backgroundColor: '#131a2a',
   },
-  headerTitle: { color: '#102A43', fontSize: 21, fontWeight: '800' },
-  headerSub: { color: '#64748B', fontSize: 13, marginTop: 2 },
+  headerTitle: { color: '#f1f5f9', fontSize: 21, fontWeight: '800' },
+  headerSub: { color: '#94a3b8', fontSize: 13, marginTop: 2 },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, gap: 14, paddingBottom: 28 },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#131a2a',
     borderWidth: 1,
-    borderColor: '#DCE3EB',
+    borderColor: '#26314a',
     borderRadius: 16,
     padding: 16,
   },
   twoCol: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   halfCard: { flex: 1 },
   actionRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  label: { color: '#64748B', fontSize: 13, fontWeight: '600' },
-  bigValue: { color: '#102A43', fontSize: 30, fontWeight: '800', marginVertical: 6 },
-  statVal: { color: '#102A43', fontSize: 18, fontWeight: '700', marginTop: 4 },
-  cardTitle: { color: '#102A43', fontSize: 16, fontWeight: '700' },
-  muted: { color: '#64748B', fontSize: 13 },
-  sectionTitle: { color: '#102A43', fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  label: { color: '#94a3b8', fontSize: 13, fontWeight: '600' },
+  bigValue: { color: '#f1f5f9', fontSize: 30, fontWeight: '800', marginVertical: 6 },
+  statVal: { color: '#f1f5f9', fontSize: 18, fontWeight: '700', marginTop: 4 },
+  cardTitle: { color: '#f1f5f9', fontSize: 16, fontWeight: '700' },
+  muted: { color: '#94a3b8', fontSize: 13 },
+  sectionTitle: { color: '#f1f5f9', fontSize: 18, fontWeight: '700', marginBottom: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   incomeText: { color: '#00B894' },
   expenseText: { color: '#FF647C' },
-  transferText: { color: '#6C63FF' },
+  transferText: { color: '#38bdf8' },
   badge: {
-    color: '#6C63FF',
-    backgroundColor: '#EEF2F7',
+    color: '#a5b4fc',
+    backgroundColor: '#1a2338',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
@@ -3411,31 +3411,31 @@ const styles = StyleSheet.create({
   primaryBtn: { backgroundColor: '#6C63FF', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },
   primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
   secondaryBtn: {
-    backgroundColor: '#F4F7FB',
+    backgroundColor: '#1a2338',
     borderWidth: 1,
-    borderColor: '#DCE3EB',
+    borderColor: '#26314a',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
   },
-  secondaryBtnText: { color: '#102A43', fontWeight: '600', fontSize: 14 },
+  secondaryBtnText: { color: '#f1f5f9', fontWeight: '600', fontSize: 14 },
   dangerBtn: {
-    backgroundColor: 'rgba(255, 100, 124, 0.14)',
+    backgroundColor: 'rgba(255, 100, 124, 0.16)',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
   },
-  dangerBtnText: { color: '#FF647C', fontWeight: '700', fontSize: 14 },
+  dangerBtnText: { color: '#fda4af', fontWeight: '700', fontSize: 14 },
   pillRow: { flexDirection: 'row', gap: 8, marginBottom: 10, flexWrap: 'wrap' },
-  pill: { backgroundColor: '#EEF2F7', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
+  pill: { backgroundColor: '#1a2338', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
   pillActive: { backgroundColor: '#6C63FF' },
-  pillText: { color: '#64748B', fontSize: 13, fontWeight: '700' },
+  pillText: { color: '#94a3b8', fontSize: 13, fontWeight: '700' },
   pillTextActive: { color: '#FFFFFF' },
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: '#DCE3EB',
-    backgroundColor: '#FFFFFF',
+    borderTopColor: '#26314a',
+    backgroundColor: '#131a2a',
     paddingVertical: 10,
     paddingHorizontal: 8,
     gap: 6,
@@ -3447,29 +3447,29 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  tabItemActive: { backgroundColor: 'rgba(108, 99, 255, 0.14)' },
-  tabText: { color: '#64748B', fontSize: 15, fontWeight: '700' },
-  tabTextActive: { color: '#6C63FF', fontWeight: '800' },
+  tabItemActive: { backgroundColor: 'rgba(108, 99, 255, 0.18)' },
+  tabText: { color: '#94a3b8', fontSize: 15, fontWeight: '700' },
+  tabTextActive: { color: '#a5b4fc', fontWeight: '800' },
   progressTrack: {
     width: '100%',
     height: 8,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#0b0f19',
     borderRadius: 999,
     overflow: 'hidden',
     marginTop: 8,
   },
   progressFill: { height: '100%', borderRadius: 999 },
-  errorBanner: { backgroundColor: 'rgba(255, 100, 124, 0.14)', padding: 12, marginHorizontal: 16, marginTop: 10, borderRadius: 12 },
-  errorText: { color: '#c92a42', fontSize: 13 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(16, 42, 67, 0.45)', justifyContent: 'center', padding: 18 },
-  modalBox: { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 20, borderWidth: 1, borderColor: '#DCE3EB' },
+  errorBanner: { backgroundColor: 'rgba(255, 100, 124, 0.18)', padding: 12, marginHorizontal: 16, marginTop: 10, borderRadius: 12 },
+  errorText: { color: '#fda4af', fontSize: 13 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 18 },
+  modalBox: { backgroundColor: '#131a2a', borderRadius: 18, padding: 20, borderWidth: 1, borderColor: '#26314a' },
   input: {
-    backgroundColor: '#F4F7FB',
+    backgroundColor: '#0b0f19',
     borderWidth: 1,
-    borderColor: '#DCE3EB',
+    borderColor: '#26314a',
     borderRadius: 12,
     padding: 12,
     fontSize: 15,
-    color: '#102A43',
+    color: '#f1f5f9',
   },
 });
