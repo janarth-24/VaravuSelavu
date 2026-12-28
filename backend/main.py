@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from database import Base, async_session_maker, engine
-from routers import accounts, auth, bills, budgets, categories, dashboard, goals, investments, transactions
+from routers import accounts, auth, bills, budgets, categories, dashboard, debts, goals, investments, transactions
 from seed import ensure_seed_data
 
 logger = logging.getLogger("uvicorn.error")
@@ -17,6 +17,11 @@ async def lifespan(app: FastAPI):
         async with engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
             await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS credit_limit NUMERIC(12,2)"))
+            await conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS statement_day INTEGER"))
+            await conn.execute(text("ALTER TABLE payment_methods ADD COLUMN IF NOT EXISTS due_day INTEGER"))
+            await conn.execute(text("ALTER TABLE investments ADD COLUMN IF NOT EXISTS interest_rate NUMERIC(6,2)"))
+            await conn.execute(text("ALTER TABLE investments ADD COLUMN IF NOT EXISTS maturity_date TIMESTAMP"))
         async with async_session_maker() as session:
             await ensure_seed_data(session)
         logger.info("Successfully connected to the database and verified seed data")
@@ -50,6 +55,7 @@ app.include_router(transactions.router)
 app.include_router(budgets.router)
 app.include_router(bills.router)
 app.include_router(goals.router)
+app.include_router(debts.router)
 app.include_router(investments.router)
 
 

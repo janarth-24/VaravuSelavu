@@ -29,6 +29,7 @@ import type {
   Budget,
   Category,
   DashboardSummary,
+  Debt,
   Investment,
   InvestmentAction,
   Period,
@@ -72,6 +73,14 @@ export default function App() {
   const [showBillModal, setShowBillModal] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState(false);
   const [dismissedSipPrompt, setDismissedSipPrompt] = useState(false);
+  const [debts, setDebts] = useState<Debt[]>([]);
+  const [hideBalances, setHideBalances] = useState(false);
+  const [quickText, setQuickText] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [showDebtModal, setShowDebtModal] = useState(false);
+  const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
+  const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
   const [period, setPeriod] = useState<Period>('month');
@@ -101,7 +110,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [dash, accs, cats, txs, invs, bdgs, gls, bls] = await Promise.all([
+      const [dash, accs, cats, txs, invs, bdgs, gls, bls, dbts] = await Promise.all([
         api.getDashboard(period),
         api.listAccounts(),
         api.listCategories(),
@@ -115,6 +124,7 @@ export default function App() {
         api.listBudgets(month, year),
         api.listGoals(),
         api.listBills(),
+        api.listDebts(),
       ]);
       setDashboard(dash);
       setAccounts(accs);
@@ -124,6 +134,7 @@ export default function App() {
       setBudgets(bdgs);
       setGoals(gls);
       setBills(bls);
+      setDebts(dbts);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unable to load offline data');
     } finally {
@@ -326,9 +337,14 @@ export default function App() {
               <Text style={styles.headerSub}>வரவு செலவு · Hi, {user.full_name || user.email}</Text>
             </View>
           </View>
-          <Pressable style={styles.primaryBtn} onPress={() => setShowTxModal(true)}>
-            <Text style={styles.primaryBtnText}>+ Add</Text>
-          </Pressable>
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={() => setHideBalances((v) => !v)}>
+              <Text style={styles.secondaryBtnText}>{hideBalances ? 'Show ₹' : 'Hide ₹'}</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={() => setShowTxModal(true)}>
+              <Text style={styles.primaryBtnText}>+ Add</Text>
+            </Pressable>
+          </View>
         </View>
 
         {error && (
@@ -364,15 +380,94 @@ export default function App() {
                 </View>
 
                 <View style={styles.card}>
+                  <Text style={styles.label}>{t('Smart Quick Add', 'விரைவு பதிவு')}</Text>
+                  <View style={[styles.actionRow, { marginTop: 8 }]}>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      placeholder='e.g. "Spent 250 food via UPI"'
+                      placeholderTextColor="#64748b"
+                      value={quickText}
+                      onChangeText={setQuickText}
+                    />
+                    <Pressable
+                      style={styles.primaryBtn}
+                      disabled={quickBusy}
+                      onPress={async () => {
+                        if (!quickText.trim()) return;
+                        setQuickBusy(true);
+                        try {
+                          const p = await api.parseTransactionText(quickText);
+                          if (!p.amount || !(p.amount > 0) || !p.payment_method_id) {
+                            Alert.alert('Try Again', 'Include an amount, e.g. "Tea 30 cash"');
+                            return;
+                          }
+                          await api.createTransaction({
+                            amount: p.amount,
+                            type: p.type,
+                            category_id: p.category_id,
+                            payment_method_id: p.payment_method_id,
+                            tx_date: new Date().toISOString(),
+                            notes: p.notes,
+                          });
+                          setQuickText('');
+                          await loadAll();
+                        } finally {
+                          setQuickBusy(false);
+                        }
+                      }}
+                    >
+                      <Text style={styles.primaryBtnText}>{quickBusy ? '...' : 'Add'}</Text>
+                    </Pressable>
+                  </View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {['Tea 30 cash', 'Petrol 200 upi', 'Groceries 500 upi'].map((preset) => (
+                        <Pressable
+                          key={preset}
+                          style={styles.pill}
+                          onPress={() => setQuickText(preset)}
+                        >
+                          <Text style={styles.pillText}>+ {preset}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
+
+                {budgets.some((b) => Number(b.limit_amount) > 0 && Number(b.spent_amount) / Number(b.limit_amount) >= 0.8) && (
+                  <View style={[styles.card, { borderColor: '#f43f5e' }]}>
+                    <Text style={{ color: '#f43f5e', fontWeight: '700', fontSize: 13 }}>
+                      Budget Alert:{' '}
+                      {budgets
+                        .filter((b) => Number(b.limit_amount) > 0 && Number(b.spent_amount) / Number(b.limit_amount) >= 0.8)
+                        .map((b) => `${b.category_name} (${Math.round((Number(b.spent_amount) / Number(b.limit_amount)) * 100)}%)`)
+                        .join(', ')}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.card}>
                   <Text style={styles.label}>{t('Net Worth', 'மொத்த சொத்து')}</Text>
-                  <Text style={styles.bigValue}>{fmtMoney(dashboard.net_worth)}</Text>
+                  <Text style={styles.bigValue}>{hideBalances ? '₹••••••' : fmtMoney(dashboard.net_worth)}</Text>
                   <View style={styles.rowBetween}>
-                    <Text style={styles.muted}>{t('Cash', 'ரொக்கம்')}: {fmtMoney(dashboard.total_cash_balance)}</Text>
-                    <Text style={styles.muted}>{t('Portfolio', 'முதலீடு')}: {fmtMoney(dashboard.portfolio_value)}</Text>
+                    <Text style={styles.muted}>{t('Cash', 'ரொக்கம்')}: {hideBalances ? '••••' : fmtMoney(dashboard.total_cash_balance)}</Text>
+                    <Text style={styles.muted}>{t('Portfolio', 'முதலீடு')}: {hideBalances ? '••••' : fmtMoney(dashboard.portfolio_value)}</Text>
                   </View>
                   <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={styles.muted}>{t('Carry Fwd', 'முன் இருப்பு')}: {fmtMoney(dashboard.carry_forward_balance)}</Text>
-                    <Text style={styles.muted}>{t('Closing', 'இறுதி இருப்பு')}: {fmtMoney(dashboard.closing_balance)}</Text>
+                    <Text style={styles.muted}>{t('Carry Fwd', 'முன் இருப்பு')}: {hideBalances ? '••••' : fmtMoney(dashboard.carry_forward_balance)}</Text>
+                    <Text style={styles.muted}>
+                      Safe/day:{' '}
+                      {hideBalances
+                        ? '••••'
+                        : fmtMoney(
+                            Math.max(
+                              0,
+                              (Number(dashboard.total_cash_balance) -
+                                bills.filter((b) => !b.is_paid_this_month).reduce((s, b) => s + Number(b.amount), 0)) /
+                                Math.max(1, new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1)
+                            )
+                          )}
+                    </Text>
                   </View>
                 </View>
 
@@ -459,26 +554,31 @@ export default function App() {
               <>
                 <View style={styles.rowBetween}>
                   <Text style={styles.sectionTitle}>Transactions</Text>
-                  <Pressable
-                    style={styles.secondaryBtn}
-                    onPress={() =>
-                      exportCsvFile(
-                        'money-tracker-transactions.csv',
-                        ['Date', 'Type', 'Category', 'Account', 'To Account', 'Amount', 'Notes'],
-                        filteredTxs.map((tx) => [
-                          new Date(tx.tx_date).toISOString().slice(0, 10),
-                          tx.type,
-                          tx.category_name || '',
-                          tx.payment_method_name || '',
-                          tx.to_payment_method_name || '',
-                          tx.amount,
-                          tx.notes || '',
-                        ])
-                      )
-                    }
-                  >
-                    <Text style={styles.secondaryBtnText}>Download CSV</Text>
-                  </Pressable>
+                  <View style={styles.actionRow}>
+                    <Pressable style={styles.secondaryBtn} onPress={() => setShowCalendarModal(true)}>
+                      <Text style={styles.secondaryBtnText}>Calendar</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() =>
+                        exportCsvFile(
+                          'money-tracker-transactions.csv',
+                          ['Date', 'Type', 'Category', 'Account', 'To Account', 'Amount', 'Notes'],
+                          filteredTxs.map((tx) => [
+                            new Date(tx.tx_date).toISOString().slice(0, 10),
+                            tx.type,
+                            tx.category_name || '',
+                            tx.payment_method_name || '',
+                            tx.to_payment_method_name || '',
+                            tx.amount,
+                            tx.notes || '',
+                          ])
+                        )
+                      }
+                    >
+                      <Text style={styles.secondaryBtnText}>CSV</Text>
+                    </Pressable>
+                  </View>
                 </View>
 
                 <View style={styles.pillRow}>
@@ -582,7 +682,38 @@ export default function App() {
 
                 {investments.length === 0 ? (
                   <View style={styles.card}>
-                    <Text style={styles.muted}>No investments added yet.</Text>
+                    <Text style={[styles.muted, { marginBottom: 10 }]}>
+                      No investments added yet. Quick-start below:
+                    </Text>
+                    <View style={[styles.actionRow, { flexWrap: 'wrap' }]}>
+                      <Pressable
+                        style={styles.primaryBtn}
+                        onPress={() => {
+                          setDefaultInvType('sip');
+                          setShowInvModal(true);
+                        }}
+                      >
+                        <Text style={styles.primaryBtnText}>+ Monthly SIP</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.secondaryBtn}
+                        onPress={() => {
+                          setDefaultInvType('fd');
+                          setShowInvModal(true);
+                        }}
+                      >
+                        <Text style={styles.secondaryBtnText}>+ Fixed Deposit</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.secondaryBtn}
+                        onPress={() => {
+                          setDefaultInvType('gold');
+                          setShowInvModal(true);
+                        }}
+                      >
+                        <Text style={styles.secondaryBtnText}>+ Gold / Stocks</Text>
+                      </Pressable>
+                    </View>
                   </View>
                 ) : (
                   investments.map((inv) => {
@@ -872,6 +1003,50 @@ export default function App() {
                   ))
                 )}
 
+                <View style={[styles.rowBetween, { marginTop: 14 }]}>
+                  <Text style={styles.sectionTitle}>{t('Debts & Loans (Udhaar)', 'கடன் & வரவு')}</Text>
+                  <Pressable style={styles.secondaryBtn} onPress={() => setShowDebtModal(true)}>
+                    <Text style={styles.secondaryBtnText}>+ Add Debt</Text>
+                  </Pressable>
+                </View>
+
+                {debts.length === 0 ? (
+                  <View style={styles.card}>
+                    <Text style={styles.muted}>No lent or borrowed records yet.</Text>
+                  </View>
+                ) : (
+                  debts.map((d) => (
+                    <View key={d.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.cardTitle}>{d.person_name}</Text>
+                          <Text style={styles.muted}>
+                            {d.direction === 'lent' ? 'Lent (To Receive)' : 'Borrowed (To Pay)'}
+                            {d.due_date ? ` · Due ${new Date(d.due_date).toLocaleDateString()}` : ''}
+                          </Text>
+                        </View>
+                        <Text style={[styles.statVal, { fontSize: 16 }]}>{fmtMoney(d.remaining_amount)}</Text>
+                      </View>
+                      <View style={[styles.actionRow, { marginTop: 10 }]}>
+                        {Number(d.remaining_amount) > 0 && (
+                          <Pressable style={styles.primaryBtn} onPress={() => setSettleDebtTarget(d)}>
+                            <Text style={styles.primaryBtnText}>Settle</Text>
+                          </Pressable>
+                        )}
+                        <Pressable
+                          style={styles.dangerBtn}
+                          onPress={async () => {
+                            await api.deleteDebt(d.id);
+                            await loadAll();
+                          }}
+                        >
+                          <Text style={styles.dangerBtnText}>Delete</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))
+                )}
+
                 <View style={[styles.card, { marginTop: 14 }]}>
                   <Text style={styles.label}>{t('Online Backup & Cloud Sync', 'ஆன்லைன் காப்பு & ஒத்திசைவு')}</Text>
                   <Text style={[styles.muted, { marginTop: 4 }]}>
@@ -1044,6 +1219,7 @@ export default function App() {
         <AddInvestmentModal
           visible={showInvModal}
           accounts={accounts}
+          defaultType={defaultInvType}
           onClose={() => setShowInvModal(false)}
           onSaved={async () => {
             setShowInvModal(false);
@@ -1177,6 +1353,38 @@ export default function App() {
               await loadAll();
             }}
             onClose={() => setDismissedSipPrompt(true)}
+          />
+        )}
+
+        {showCalendarModal && (
+          <CalendarModal
+            transactions={transactions}
+            bills={bills}
+            investments={investments}
+            onClose={() => setShowCalendarModal(false)}
+          />
+        )}
+
+        {showDebtModal && (
+          <AddDebtModal
+            accounts={accounts}
+            onClose={() => setShowDebtModal(false)}
+            onSaved={async () => {
+              setShowDebtModal(false);
+              await loadAll();
+            }}
+          />
+        )}
+
+        {settleDebtTarget && (
+          <SettleDebtModal
+            debt={settleDebtTarget}
+            accounts={accounts}
+            onClose={() => setSettleDebtTarget(null)}
+            onSaved={async () => {
+              setSettleDebtTarget(null);
+              await loadAll();
+            }}
           />
         )}
       </SafeAreaView>
@@ -1515,6 +1723,254 @@ function SipDueModal({
               }}
             >
               <Text style={styles.primaryBtnText}>{busy ? 'Paying...' : 'Pay SIP Now'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function CalendarModal({
+  transactions,
+  bills,
+  investments,
+  onClose,
+}: {
+  transactions: Transaction[];
+  bills: BillReminder[];
+  investments: Investment[];
+  onClose: () => void;
+}) {
+  const now = new Date();
+  const [selectedDay, setSelectedDay] = useState(now.getDate());
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const dayTxs = (day: number) =>
+    transactions.filter((t) => {
+      const d = new Date(t.tx_date);
+      return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
+    });
+
+  const selectedList = dayTxs(selectedDay);
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionTitle}>
+              Calendar ({now.toLocaleString('en-IN', { month: 'short', year: 'numeric' })})
+            </Text>
+            <Pressable style={styles.secondaryBtn} onPress={onClose}>
+              <Text style={styles.secondaryBtnText}>Close</Text>
+            </Pressable>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 12 }}>
+            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+              const list = dayTxs(day);
+              const hasDue =
+                bills.some((b) => b.due_day === day && !b.is_paid_this_month) ||
+                investments.some((inv) => inv.sip_day === day);
+              return (
+                <Pressable
+                  key={day}
+                  style={{
+                    width: '12.5%',
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    backgroundColor: selectedDay === day ? '#6366f1' : '#0f172a',
+                    borderWidth: 1,
+                    borderColor: list.length > 0 ? '#10b981' : hasDue ? '#f59e0b' : '#1e293b',
+                  }}
+                  onPress={() => setSelectedDay(day)}
+                >
+                  <Text style={{ color: '#f8fafc', fontSize: 12, fontWeight: '700' }}>{day}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[styles.label, { marginBottom: 6 }]}>
+            Day {selectedDay} Transactions ({selectedList.length})
+          </Text>
+          <ScrollView style={{ maxHeight: 160 }}>
+            {selectedList.length === 0 ? (
+              <Text style={styles.muted}>No transactions on day {selectedDay}.</Text>
+            ) : (
+              selectedList.map((t) => (
+                <View key={t.id} style={[styles.rowBetween, { paddingVertical: 6 }]}>
+                  <Text style={styles.cardTitle}>{t.category_name || t.type}</Text>
+                  <Text style={t.type === 'income' ? styles.incomeText : styles.expenseText}>
+                    {t.type === 'income' ? '+' : '-'}
+                    {fmtMoney(t.amount)}
+                  </Text>
+                </View>
+              ))
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function AddDebtModal({
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [personName, setPersonName] = useState('');
+  const [direction, setDirection] = useState<'lent' | 'borrowed'>('lent');
+  const [amount, setAmount] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [accId, setAccId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    const amt = Number(amount);
+    if (!personName.trim() || !(amt > 0)) return;
+    setBusy(true);
+    try {
+      await api.createDebt({
+        person_name: personName.trim(),
+        direction,
+        principal_amount: amt,
+        due_date: dueDate ? `${dueDate}T00:00:00Z` : null,
+        payment_method_id: accId,
+      });
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>Add Debt / Loan (Udhaar)</Text>
+          <View style={[styles.pillRow, { marginTop: 10 }]}>
+            <Pressable style={[styles.pill, direction === 'lent' && styles.pillActive]} onPress={() => setDirection('lent')}>
+              <Text style={[styles.pillText, direction === 'lent' && styles.pillTextActive]}>LENT (GIVE)</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.pill, direction === 'borrowed' && styles.pillActive]}
+              onPress={() => setDirection('borrowed')}
+            >
+              <Text style={[styles.pillText, direction === 'borrowed' && styles.pillTextActive]}>BORROWED (TAKE)</Text>
+            </Pressable>
+          </View>
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Person / Lender Name"
+            placeholderTextColor="#64748b"
+            value={personName}
+            onChangeText={setPersonName}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Amount (₹)"
+            placeholderTextColor="#64748b"
+            keyboardType="numeric"
+            value={amount}
+            onChangeText={setAmount}
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            placeholder="Due Date (YYYY-MM-DD, optional)"
+            placeholderTextColor="#64748b"
+            value={dueDate}
+            onChangeText={setDueDate}
+          />
+          <Text style={[styles.muted, { marginBottom: 6 }]}>Account (optional):</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable style={[styles.pill, accId === null && styles.pillActive]} onPress={() => setAccId(null)}>
+                <Text style={[styles.pillText, accId === null && styles.pillTextActive]}>NONE</Text>
+              </Pressable>
+              {accounts.map((a) => (
+                <Pressable key={a.id} style={[styles.pill, accId === a.id && styles.pillActive]} onPress={() => setAccId(a.id)}>
+                  <Text style={[styles.pillText, accId === a.id && styles.pillTextActive]}>{a.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={save} disabled={busy}>
+              <Text style={styles.primaryBtnText}>{busy ? 'Saving...' : 'Save Debt'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function SettleDebtModal({
+  debt,
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  debt: Debt;
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [amount, setAmount] = useState(String(debt.remaining_amount));
+  const [accId, setAccId] = useState<string | null>(accounts[0]?.id || null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    const amt = Number(amount);
+    if (!(amt > 0)) return;
+    setBusy(true);
+    try {
+      await api.settleDebt(debt.id, { amount: amt, payment_method_id: accId });
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={styles.sectionTitle}>Settle: {debt.person_name}</Text>
+          <TextInput
+            style={[styles.input, { marginTop: 12, marginBottom: 10 }]}
+            placeholder="Amount to Settle (₹)"
+            placeholderTextColor="#64748b"
+            keyboardType="numeric"
+            value={amount}
+            onChangeText={setAmount}
+          />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {accounts.map((a) => (
+                <Pressable key={a.id} style={[styles.pill, accId === a.id && styles.pillActive]} onPress={() => setAccId(a.id)}>
+                  <Text style={[styles.pillText, accId === a.id && styles.pillTextActive]}>{a.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={save} disabled={busy}>
+              <Text style={styles.primaryBtnText}>{busy ? 'Saving...' : 'Confirm'}</Text>
             </Pressable>
           </View>
         </View>
@@ -1968,25 +2424,35 @@ function AccountModal({
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('bank');
   const [balance, setBalance] = useState('0');
+  const [creditLimit, setCreditLimit] = useState('');
+  const [dueDay, setDueDay] = useState('');
 
   useEffect(() => {
     if (account) {
       setName(account.name);
       setType(account.type);
       setBalance(String(account.balance));
+      setCreditLimit(account.credit_limit ? String(account.credit_limit) : '');
+      setDueDay(account.due_day ? String(account.due_day) : '');
     } else {
       setName('');
       setType('bank');
       setBalance('0');
+      setCreditLimit('');
+      setDueDay('');
     }
   }, [account, visible]);
 
   async function save() {
     if (!name.trim()) return;
+    const cardFields =
+      type === 'card'
+        ? { credit_limit: creditLimit ? Number(creditLimit) : null, due_day: dueDay ? Number(dueDay) : null }
+        : {};
     if (account) {
-      await api.updateAccount(account.id, { name: name.trim(), type, balance: Number(balance || 0) });
+      await api.updateAccount(account.id, { name: name.trim(), type, balance: Number(balance || 0), ...cardFields });
     } else {
-      await api.createAccount({ name: name.trim(), type, balance: Number(balance || 0) });
+      await api.createAccount({ name: name.trim(), type, balance: Number(balance || 0), ...cardFields });
     }
     await onSaved();
   }
@@ -2022,6 +2488,26 @@ function AccountModal({
             value={balance}
             onChangeText={setBalance}
           />
+          {type === 'card' && (
+            <>
+              <TextInput
+                style={[styles.input, { marginTop: 8 }]}
+                placeholder="Credit Limit ₹ (optional)"
+                placeholderTextColor="#64748b"
+                keyboardType="numeric"
+                value={creditLimit}
+                onChangeText={setCreditLimit}
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 8 }]}
+                placeholder="Card Due Day (1 - 31, optional)"
+                placeholderTextColor="#64748b"
+                keyboardType="number-pad"
+                value={dueDay}
+                onChangeText={setDueDay}
+              />
+            </>
+          )}
           <View style={[styles.rowBetween, { marginTop: 18 }]}>
             <Pressable style={styles.secondaryBtn} onPress={onClose}>
               <Text style={styles.secondaryBtnText}>Cancel</Text>
@@ -2106,23 +2592,31 @@ function SetBudgetModal({
 function AddInvestmentModal({
   visible,
   accounts,
+  defaultType = 'stock',
   onClose,
   onSaved,
 }: {
   visible: boolean;
   accounts: Account[];
+  defaultType?: AssetType;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
-  const [assetType, setAssetType] = useState<AssetType>('stock');
+  const [assetType, setAssetType] = useState<AssetType>(defaultType);
   const [quantity, setQuantity] = useState('1');
   const [price, setPrice] = useState('');
   const [returnsAmount, setReturnsAmount] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [sipDay, setSipDay] = useState('5');
   const [sipAmount, setSipAmount] = useState('');
+  const [interestRate, setInterestRate] = useState('');
+  const [maturityDate, setMaturityDate] = useState('');
+
+  useEffect(() => {
+    setAssetType(defaultType);
+  }, [defaultType, visible]);
 
   async function save() {
     if (!name.trim() || !price) return;
@@ -2140,6 +2634,12 @@ function AddInvestmentModal({
             sip_amount: sipAmount ? Number(sipAmount) : undefined,
           }
         : {}),
+      ...(assetType === 'fd'
+        ? {
+            interest_rate: interestRate ? Number(interestRate) : null,
+            maturity_date: maturityDate ? `${maturityDate}T00:00:00Z` : null,
+          }
+        : {}),
     });
     setName('');
     setSymbol('');
@@ -2147,6 +2647,8 @@ function AddInvestmentModal({
     setReturnsAmount('');
     setSipDay('5');
     setSipAmount('');
+    setInterestRate('');
+    setMaturityDate('');
     await onSaved();
   }
 
@@ -2223,6 +2725,25 @@ function AddInvestmentModal({
                 keyboardType="numeric"
                 value={sipAmount}
                 onChangeText={setSipAmount}
+              />
+            </>
+          )}
+          {assetType === 'fd' && (
+            <>
+              <TextInput
+                style={[styles.input, { marginTop: 8 }]}
+                placeholder="Interest Rate % p.a. (e.g. 7.25)"
+                placeholderTextColor="#64748b"
+                keyboardType="numeric"
+                value={interestRate}
+                onChangeText={setInterestRate}
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 8 }]}
+                placeholder="Maturity Date (YYYY-MM-DD, optional)"
+                placeholderTextColor="#64748b"
+                value={maturityDate}
+                onChangeText={setMaturityDate}
               />
             </>
           )}

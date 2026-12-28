@@ -33,6 +33,9 @@ async def create_account(
         name=payload.name.strip(),
         type=payload.type,
         balance=payload.balance,
+        credit_limit=payload.credit_limit,
+        statement_day=payload.statement_day,
+        due_day=payload.due_day,
     )
     db.add(account)
     await db.commit()
@@ -60,6 +63,12 @@ async def update_account(
         account.type = payload.type
     if payload.balance is not None:
         account.balance = payload.balance
+    if payload.credit_limit is not None:
+        account.credit_limit = payload.credit_limit
+    if payload.statement_day is not None:
+        account.statement_day = payload.statement_day
+    if payload.due_day is not None:
+        account.due_day = payload.due_day
 
     await db.commit()
     await db.refresh(account)

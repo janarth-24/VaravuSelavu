@@ -5,14 +5,19 @@ import {
   ArrowUpRight,
   BarChart3,
   Briefcase,
+  Calendar,
   Download,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   LogOut,
   PieChart,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   TrendingUp,
+  Upload,
   Wallet,
   X,
 } from 'lucide-react';
@@ -26,6 +31,7 @@ import type {
   Budget,
   Category,
   DashboardSummary,
+  Debt,
   Investment,
   InvestmentAction,
   InvestmentTx,
@@ -35,7 +41,7 @@ import type {
   TxType,
 } from './types';
 
-type Page = 'dashboard' | 'transactions' | 'investments' | 'accounts' | 'budgets';
+type Page = 'dashboard' | 'transactions' | 'calendar' | 'investments' | 'accounts' | 'budgets';
 const PERIOD_LABELS: Record<Period, string> = {
   day: 'Today (Day)',
   week: 'This Week',
@@ -103,6 +109,14 @@ export default function App() {
   const [contributeGoalTarget, setContributeGoalTarget] = useState<SavingsGoal | null>(null);
   const [dismissedSipPrompt, setDismissedSipPrompt] = useState(false);
   const [sipMap, setSipMap] = useState<Record<string, WebSipMeta>>(() => getWebSipMap());
+  const [debts, setDebts] = useState<Debt[]>([]);
+  const [hideBalances, setHideBalances] = useState(false);
+  const [quickText, setQuickText] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [showCsvImport, setShowCsvImport] = useState(false);
+  const [showDebtModal, setShowDebtModal] = useState(false);
+  const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
+  const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
 
   const now = new Date();
   const [budgetMonth] = useState(now.getMonth() + 1);
@@ -128,7 +142,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [dash, accs, cats, txs, invs, invTxs, bdgs, bls, gls] = await Promise.all([
+      const [dash, accs, cats, txs, invs, invTxs, bdgs, bls, gls, dbts] = await Promise.all([
         api.getDashboard(period, budgetMonth, budgetYear),
         api.listAccounts(),
         api.listCategories(),
@@ -143,6 +157,7 @@ export default function App() {
         api.listBudgets(budgetMonth, budgetYear),
         api.listBills(),
         api.listGoals(),
+        api.listDebts().catch(() => [] as Debt[]),
       ]);
       setDashboard(dash);
       setAccounts(accs);
@@ -153,6 +168,7 @@ export default function App() {
       setBudgets(bdgs);
       setBills(bls);
       setGoals(gls);
+      setDebts(dbts);
     } catch (e: unknown) {
       if (!getStoredToken()) {
         setUser(null);
@@ -197,11 +213,14 @@ export default function App() {
           <button className={`nav-btn ${page === 'transactions' ? 'active' : ''}`} onClick={() => setPage('transactions')}>
             <ArrowLeftRight size={18} /> Transactions
           </button>
+          <button className={`nav-btn ${page === 'calendar' ? 'active' : ''}`} onClick={() => setPage('calendar')}>
+            <Calendar size={18} /> Calendar
+          </button>
           <button className={`nav-btn ${page === 'investments' ? 'active' : ''}`} onClick={() => setPage('investments')}>
             <TrendingUp size={18} /> Investments
           </button>
           <button className={`nav-btn ${page === 'accounts' ? 'active' : ''}`} onClick={() => setPage('accounts')}>
-            <Wallet size={18} /> Accounts
+            <Wallet size={18} /> Accounts &amp; Debts
           </button>
           <button className={`nav-btn ${page === 'budgets' ? 'active' : ''}`} onClick={() => setPage('budgets')}>
             <PieChart size={18} /> Budgets &amp; Bills
@@ -215,6 +234,14 @@ export default function App() {
           <div style={{ fontSize: '0.74rem', color: 'var(--muted)', marginBottom: 10, wordBreak: 'break-all' }}>
             {user.email}
           </div>
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{ width: '100%', marginBottom: 8 }}
+            onClick={() => setHideBalances((v) => !v)}
+          >
+            {hideBalances ? <Eye size={14} /> : <EyeOff size={14} />}
+            {hideBalances ? 'Show Balances' : 'Hide Balances'}
+          </button>
           <button
             className="btn btn-secondary btn-sm"
             style={{ width: '100%' }}
@@ -265,13 +292,65 @@ export default function App() {
 
             {dashboard && (
               <>
+                <SmartQuickEntryBar
+                  value={quickText}
+                  onChange={setQuickText}
+                  busy={quickBusy}
+                  accounts={accounts}
+                  categories={categories}
+                  onQuickAdd={async (text) => {
+                    if (!text.trim() || accounts.length === 0) return;
+                    setQuickBusy(true);
+                    try {
+                      const parsed = await api.parseText(text.trim());
+                      const amt = Number(parsed.amount || 0);
+                      if (!(amt > 0)) {
+                        setError('Could not detect an amount. Try e.g. "Spent 250 on food via UPI"');
+                        return;
+                      }
+                      await api.createTransaction({
+                        amount: amt,
+                        type: parsed.type,
+                        category_id: parsed.category_id || null,
+                        payment_method_id: parsed.payment_method_id || accounts[0].id,
+                        tx_date: new Date().toISOString(),
+                        notes: parsed.notes,
+                      });
+                      setQuickText('');
+                      await loadAll();
+                    } catch (e: unknown) {
+                      setError(e instanceof Error ? e.message : 'Quick entry failed');
+                    } finally {
+                      setQuickBusy(false);
+                    }
+                  }}
+                />
+
+                {budgets.some((b) => Number(b.limit_amount) > 0 && Number(b.spent_amount) / Number(b.limit_amount) >= 0.8) && (
+                  <div
+                    className="card"
+                    style={{
+                      marginBottom: 16,
+                      padding: '10px 14px',
+                      borderColor: 'rgba(244, 63, 94, 0.5)',
+                      fontSize: '0.86rem',
+                    }}
+                  >
+                    <strong className="text-expense">Budget Warning:</strong>{' '}
+                    {budgets
+                      .filter((b) => Number(b.limit_amount) > 0 && Number(b.spent_amount) / Number(b.limit_amount) >= 0.8)
+                      .map((b) => `${b.category_name} (${Math.round((Number(b.spent_amount) / Number(b.limit_amount)) * 100)}%)`)
+                      .join(', ')}
+                  </div>
+                )}
+
                 <div className="grid-4">
                   <div className="card">
                     <div className="stat-label">
                       <span>Net Worth</span>
                       <Briefcase size={16} />
                     </div>
-                    <div className="stat-value">{fmtMoney(dashboard.net_worth)}</div>
+                    <div className="stat-value">{hideBalances ? '₹••••••' : fmtMoney(dashboard.net_worth)}</div>
                     <div className="stat-sub">Cash + Investments</div>
                   </div>
 
@@ -280,8 +359,20 @@ export default function App() {
                       <span>Cash &amp; Bank Balance</span>
                       <Wallet size={16} />
                     </div>
-                    <div className="stat-value">{fmtMoney(dashboard.total_cash_balance)}</div>
-                    <div className="stat-sub">{accounts.length} active accounts</div>
+                    <div className="stat-value">{hideBalances ? '₹••••••' : fmtMoney(dashboard.total_cash_balance)}</div>
+                    <div className="stat-sub">
+                      {accounts.length} active accounts · Safe/day:{' '}
+                      {hideBalances
+                        ? '••••'
+                        : fmtMoney(
+                            Math.max(
+                              0,
+                              (Number(dashboard.total_cash_balance) -
+                                bills.filter((b) => !b.is_paid_this_month).reduce((s, b) => s + Number(b.amount), 0)) /
+                                Math.max(1, new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1)
+                            )
+                          )}
+                    </div>
                   </div>
 
                   <div className="card">
@@ -289,9 +380,9 @@ export default function App() {
                       <span>Investment Portfolio</span>
                       <TrendingUp size={16} />
                     </div>
-                    <div className="stat-value">{fmtMoney(dashboard.portfolio_value)}</div>
+                    <div className="stat-value">{hideBalances ? '₹••••••' : fmtMoney(dashboard.portfolio_value)}</div>
                     <div className={`stat-sub ${Number(dashboard.unrealized_pnl) >= 0 ? 'text-income' : 'text-expense'}`}>
-                      P&amp;L: {fmtMoney(dashboard.unrealized_pnl)} ({dashboard.pnl_percent >= 0 ? '+' : ''}
+                      P&amp;L: {hideBalances ? '••••' : fmtMoney(dashboard.unrealized_pnl)} ({dashboard.pnl_percent >= 0 ? '+' : ''}
                       {dashboard.pnl_percent}%)
                     </div>
                   </div>
@@ -302,13 +393,15 @@ export default function App() {
                       <BarChart3 size={16} />
                     </div>
                     <div className={`stat-value ${Number(dashboard.monthly_net) >= 0 ? 'text-income' : 'text-expense'}`}>
-                      {fmtMoney(dashboard.monthly_net)}
+                      {hideBalances ? '₹••••••' : fmtMoney(dashboard.monthly_net)}
                     </div>
                     <div className="stat-sub">
-                      In {fmtMoney(dashboard.monthly_income)} / Out {fmtMoney(dashboard.monthly_expense)}
+                      In {hideBalances ? '••••' : fmtMoney(dashboard.monthly_income)} / Out{' '}
+                      {hideBalances ? '••••' : fmtMoney(dashboard.monthly_expense)}
                     </div>
                     <div className="stat-sub">
-                      Carry Fwd {fmtMoney(dashboard.carry_forward_balance)} → Closing {fmtMoney(dashboard.closing_balance)}
+                      Carry Fwd {hideBalances ? '••••' : fmtMoney(dashboard.carry_forward_balance)} → Closing{' '}
+                      {hideBalances ? '••••' : fmtMoney(dashboard.closing_balance)}
                     </div>
                   </div>
                 </div>
@@ -365,24 +458,33 @@ export default function App() {
                     {dashboard.expense_breakdown.length === 0 ? (
                       <p className="page-subtitle">No expenses recorded this month.</p>
                     ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                        {dashboard.expense_breakdown.map((item) => (
-                          <div key={item.category_name}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
-                              <span>{item.category_name}</span>
-                              <span>
-                                {fmtMoney(item.amount)} ({item.percentage}%)
-                              </span>
+                      <>
+                        <SvgDonutChart
+                          slices={dashboard.expense_breakdown.slice(0, 6).map((item, idx) => ({
+                            label: item.category_name,
+                            value: Number(item.amount),
+                            color: ['#f43f5e', '#f59e0b', '#6366f1', '#10b981', '#06b6d4', '#a855f7'][idx % 6],
+                          }))}
+                        />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}>
+                          {dashboard.expense_breakdown.map((item) => (
+                            <div key={item.category_name}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
+                                <span>{item.category_name}</span>
+                                <span>
+                                  {fmtMoney(item.amount)} ({item.percentage}%)
+                                </span>
+                              </div>
+                              <div className="progress-track">
+                                <div
+                                  className="progress-fill"
+                                  style={{ width: `${Math.min(item.percentage, 100)}%`, background: 'var(--expense)' }}
+                                />
+                              </div>
                             </div>
-                            <div className="progress-track">
-                              <div
-                                className="progress-fill"
-                                style={{ width: `${Math.min(item.percentage, 100)}%`, background: 'var(--expense)' }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      </>
                     )}
                   </div>
 
@@ -456,6 +558,9 @@ export default function App() {
                 >
                   <Download size={16} /> Download CSV
                 </a>
+                <button className="btn btn-secondary" onClick={() => setShowCsvImport(true)}>
+                  <Upload size={16} /> Import CSV
+                </button>
                 <button className="btn btn-primary" onClick={() => setShowTxModal(true)}>
                   <Plus size={16} /> New Transaction
                 </button>
@@ -530,6 +635,10 @@ export default function App() {
           </>
         )}
 
+        {page === 'calendar' && (
+          <FinancialCalendarPage transactions={transactions} bills={bills} investments={investments} sipMap={sipMap} />
+        )}
+
         {page === 'investments' && (
           <>
             <div className="page-header">
@@ -583,7 +692,40 @@ export default function App() {
             <div className="card" style={{ marginBottom: 20 }}>
               <h3 style={{ marginBottom: 14, fontSize: '1.05rem' }}>Holdings</h3>
               {investments.length === 0 ? (
-                <p className="page-subtitle">No holdings yet. Click &ldquo;Add Asset&rdquo; to start tracking your portfolio.</p>
+                <div>
+                  <p className="page-subtitle" style={{ marginBottom: 12 }}>
+                    No holdings yet. Pick a starter option to build your portfolio:
+                  </p>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        setDefaultInvType('sip');
+                        setShowInvModal(true);
+                      }}
+                    >
+                      + Start Monthly SIP
+                    </button>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setDefaultInvType('fd');
+                        setShowInvModal(true);
+                      }}
+                    >
+                      + Add Fixed Deposit (FD)
+                    </button>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setDefaultInvType('gold');
+                        setShowInvModal(true);
+                      }}
+                    >
+                      + Add Gold / Stocks
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="table-wrap">
                   <table>
@@ -764,10 +906,96 @@ export default function App() {
                   </div>
                   <div style={{ fontWeight: 600, marginTop: 10 }}>{acc.name}</div>
                   <div className="stat-value" style={{ fontSize: '1.4rem' }}>
-                    {fmtMoney(acc.balance)}
+                    {hideBalances ? '₹••••••' : fmtMoney(acc.balance)}
                   </div>
+                  {acc.type === 'card' && acc.credit_limit && Number(acc.credit_limit) > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <div className="stat-sub">
+                        Limit: {fmtMoney(acc.credit_limit)}
+                        {acc.due_day ? ` · Due Day ${acc.due_day}` : ''}
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className="progress-fill"
+                          style={{
+                            width: `${Math.min(100, Math.round((Math.abs(Number(acc.balance)) / Number(acc.credit_limit)) * 100))}%`,
+                            background: '#f59e0b',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
+            </div>
+
+            <div className="page-header" style={{ marginTop: 28 }}>
+              <div>
+                <h2 className="page-title" style={{ fontSize: '1.25rem' }}>
+                  Debts &amp; Loans (Udhaar / கடன்)
+                </h2>
+                <p className="page-subtitle">Track money lent to friends or borrowed loans</p>
+              </div>
+              <button className="btn btn-primary" onClick={() => setShowDebtModal(true)}>
+                <Plus size={16} /> Add Debt / Loan
+              </button>
+            </div>
+
+            <div className="card">
+              {debts.length === 0 ? (
+                <p className="page-subtitle">No lent or borrowed records yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Person</th>
+                        <th>Type</th>
+                        <th>Principal</th>
+                        <th>Remaining</th>
+                        <th>Due Date</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {debts.map((d) => (
+                        <tr key={d.id}>
+                          <td>
+                            <strong>{d.person_name}</strong>
+                            {d.notes && <div className="page-subtitle">{d.notes}</div>}
+                          </td>
+                          <td>
+                            <span className={`badge ${d.direction === 'lent' ? 'badge-income' : 'badge-expense'}`}>
+                              {d.direction === 'lent' ? 'Lent (To Receive)' : 'Borrowed (To Pay)'}
+                            </span>
+                          </td>
+                          <td>{fmtMoney(d.principal_amount)}</td>
+                          <td style={{ fontWeight: 600 }}>{fmtMoney(d.remaining_amount)}</td>
+                          <td>{d.due_date ? new Date(d.due_date).toLocaleDateString() : '—'}</td>
+                          <td>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              {Number(d.remaining_amount) > 0 && (
+                                <button className="btn btn-primary btn-sm" onClick={() => setSettleDebtTarget(d)}>
+                                  Settle
+                                </button>
+                              )}
+                              <button
+                                className="btn btn-danger"
+                                onClick={async () => {
+                                  await api.deleteDebt(d.id);
+                                  await loadAll();
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </>
         )}
@@ -987,10 +1215,45 @@ export default function App() {
       {showInvModal && (
         <InvestmentModal
           accounts={accounts}
+          defaultType={defaultInvType}
           onClose={() => setShowInvModal(false)}
           onSaved={async () => {
             setShowInvModal(false);
             setSipMap(getWebSipMap());
+            await loadAll();
+          }}
+        />
+      )}
+
+      {showCsvImport && (
+        <CsvImportModal
+          accounts={accounts}
+          onClose={() => setShowCsvImport(false)}
+          onImported={async () => {
+            setShowCsvImport(false);
+            await loadAll();
+          }}
+        />
+      )}
+
+      {showDebtModal && (
+        <DebtModal
+          accounts={accounts}
+          onClose={() => setShowDebtModal(false)}
+          onSaved={async () => {
+            setShowDebtModal(false);
+            await loadAll();
+          }}
+        />
+      )}
+
+      {settleDebtTarget && (
+        <SettleDebtModal
+          debt={settleDebtTarget}
+          accounts={accounts}
+          onClose={() => setSettleDebtTarget(null)}
+          onSaved={async () => {
+            setSettleDebtTarget(null);
             await loadAll();
           }}
         />
@@ -1515,15 +1778,26 @@ function AccountModal({
   const [name, setName] = useState(account?.name || '');
   const [type, setType] = useState<AccountType>(account?.type || 'bank');
   const [balance, setBalance] = useState(account ? String(account.balance) : '0');
+  const [creditLimit, setCreditLimit] = useState(account?.credit_limit ? String(account.credit_limit) : '');
+  const [statementDay, setStatementDay] = useState(account?.statement_day ? String(account.statement_day) : '');
+  const [dueDay, setDueDay] = useState(account?.due_day ? String(account.due_day) : '');
   const [err, setErr] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     try {
+      const cardFields =
+        type === 'card'
+          ? {
+              credit_limit: creditLimit ? Number(creditLimit) : null,
+              statement_day: statementDay ? Number(statementDay) : null,
+              due_day: dueDay ? Number(dueDay) : null,
+            }
+          : {};
       if (account) {
-        await api.updateAccount(account.id, { name, type, balance: Number(balance) });
+        await api.updateAccount(account.id, { name, type, balance: Number(balance), ...cardFields });
       } else {
-        await api.createAccount({ name, type, balance: Number(balance) });
+        await api.createAccount({ name, type, balance: Number(balance), ...cardFields });
       }
       await onSaved();
     } catch (e: unknown) {
@@ -1562,6 +1836,18 @@ function AccountModal({
               <input type="number" step="0.01" required value={balance} onChange={(e) => setBalance(e.target.value)} />
             </div>
           </div>
+          {type === 'card' && (
+            <div className="form-grid">
+              <div className="field">
+                <label>Credit Limit (₹)</label>
+                <input type="number" step="0.01" value={creditLimit} onChange={(e) => setCreditLimit(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Due Day (1–31)</label>
+                <input type="number" min="1" max="31" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
+              </div>
+            </div>
+          )}
           <button className="btn btn-primary">{account ? 'Save Changes' : 'Create Account'}</button>
         </form>
       </div>
@@ -1571,16 +1857,18 @@ function AccountModal({
 
 function InvestmentModal({
   accounts,
+  defaultType = 'stock',
   onClose,
   onSaved,
 }: {
   accounts: Account[];
+  defaultType?: AssetType;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
-  const [assetType, setAssetType] = useState<AssetType>('stock');
+  const [assetType, setAssetType] = useState<AssetType>(defaultType);
   const [quantity, setQuantity] = useState('1');
   const [avgBuyPrice, setAvgBuyPrice] = useState('');
   const [returnsAmount, setReturnsAmount] = useState('');
@@ -1588,6 +1876,8 @@ function InvestmentModal({
   const [accountId, setAccountId] = useState('');
   const [sipDay, setSipDay] = useState('5');
   const [sipAmount, setSipAmount] = useState('');
+  const [interestRate, setInterestRate] = useState('');
+  const [maturityDate, setMaturityDate] = useState('');
   const [err, setErr] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
@@ -1602,6 +1892,8 @@ function InvestmentModal({
         current_price: currentPrice !== '' ? Number(currentPrice) : undefined,
         returns_amount: currentPrice === '' && returnsAmount !== '' ? Number(returnsAmount) : undefined,
         payment_method_id: accountId || null,
+        interest_rate: interestRate ? Number(interestRate) : null,
+        maturity_date: maturityDate ? `${maturityDate}T00:00:00Z` : null,
       });
       if (assetType === 'sip') {
         const amt = sipAmount ? Number(sipAmount) : Number(quantity) * Number(avgBuyPrice);
@@ -1667,6 +1959,19 @@ function InvestmentModal({
                   value={sipAmount}
                   onChange={(e) => setSipAmount(e.target.value)}
                 />
+              </div>
+            </div>
+          )}
+
+          {assetType === 'fd' && (
+            <div className="form-grid">
+              <div className="field">
+                <label>Interest Rate (% p.a.)</label>
+                <input type="number" step="0.01" value={interestRate} onChange={(e) => setInterestRate(e.target.value)} placeholder="7.25" />
+              </div>
+              <div className="field">
+                <label>Maturity Date</label>
+                <input type="date" value={maturityDate} onChange={(e) => setMaturityDate(e.target.value)} />
               </div>
             </div>
           )}
@@ -2191,6 +2496,427 @@ function printMonthlyStatement(user: AuthUser, dashboard: DashboardSummary, tran
     </body></html>
   `);
   win.document.close();
+}
+
+function SmartQuickEntryBar({
+  value,
+  onChange,
+  busy,
+  accounts,
+  categories,
+  onQuickAdd,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  busy: boolean;
+  accounts: Account[];
+  categories: Category[];
+  onQuickAdd: (text: string) => Promise<void>;
+}) {
+  const presets = ['Tea 30 cash', 'Petrol 200 upi', 'Groceries 500 upi'];
+  return (
+    <div className="card" style={{ marginBottom: 18, padding: '12px 16px' }}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onQuickAdd(value);
+        }}
+        style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}
+      >
+        <Sparkles size={18} color="#818cf8" />
+        <input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder='Smart Quick Add: e.g. "Spent 250 on Swiggy via UPI" or "Received 50000 salary in bank"'
+          style={{
+            flex: 1,
+            minWidth: 220,
+            background: 'var(--bg)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            padding: '8px 12px',
+            color: 'var(--text)',
+          }}
+        />
+        <button className="btn btn-primary btn-sm" disabled={busy || accounts.length === 0 || categories.length === 0}>
+          {busy ? 'Adding...' : 'Quick Add'}
+        </button>
+      </form>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span className="page-subtitle" style={{ fontSize: '0.75rem' }}>
+          1-Tap Templates:
+        </span>
+        {presets.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ fontSize: '0.74rem', padding: '3px 8px' }}
+            onClick={() => onQuickAdd(p)}
+          >
+            + {p}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SvgDonutChart({ slices }: { slices: { label: string; value: number; color: string }[] }) {
+  const total = slices.reduce((s, x) => s + x.value, 0);
+  if (total <= 0) return null;
+  let offset = 0;
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+      <svg width="110" height="110" viewBox="0 0 110 110">
+        <circle cx="55" cy="55" r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="14" />
+        {slices.map((s) => {
+          const len = (s.value / total) * circ;
+          const el = (
+            <circle
+              key={s.label}
+              cx="55"
+              cy="55"
+              r={r}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="14"
+              strokeDasharray={`${len} ${circ - len}`}
+              strokeDashoffset={-offset}
+              transform="rotate(-90 55 55)"
+            />
+          );
+          offset += len;
+          return el;
+        })}
+      </svg>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.8rem' }}>
+        {slices.map((s) => (
+          <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 3, background: s.color, display: 'inline-block' }} />
+            <span>
+              {s.label}: {Math.round((s.value / total) * 100)}%
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FinancialCalendarPage({
+  transactions,
+  bills,
+  investments,
+  sipMap,
+}: {
+  transactions: Transaction[];
+  bills: BillReminder[];
+  investments: Investment[];
+  sipMap: Record<string, WebSipMeta>;
+}) {
+  const now = new Date();
+  const [selectedDay, setSelectedDay] = useState<number>(now.getDate());
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstWeekday = new Date(year, month, 1).getDay();
+
+  const dayTxs = (day: number) =>
+    transactions.filter((t) => {
+      const d = new Date(t.tx_date);
+      return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
+    });
+
+  const selectedList = dayTxs(selectedDay);
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h2 className="page-title">Financial Calendar</h2>
+          <p className="page-subtitle">
+            {now.toLocaleString('en-IN', { month: 'long', year: 'numeric' })} · Daily cashflow, bills &amp; SIP dates
+          </p>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8, textAlign: 'center' }}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+            <div key={d} className="page-subtitle" style={{ fontWeight: 600 }}>
+              {d}
+            </div>
+          ))}
+          {Array.from({ length: firstWeekday }).map((_, i) => (
+            <div key={`empty-${i}`} />
+          ))}
+          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+            const list = dayTxs(day);
+            const inc = list.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
+            const exp = list.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
+            const hasDue =
+              bills.some((b) => b.due_day === day && !b.is_paid_this_month) ||
+              investments.some((inv) => sipMap[inv.id]?.sipDay === day);
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => setSelectedDay(day)}
+                style={{
+                  background: selectedDay === day ? 'rgba(99,102,241,0.22)' : 'var(--bg)',
+                  border: `1px solid ${selectedDay === day ? '#6366f1' : 'var(--border)'}`,
+                  borderRadius: 10,
+                  padding: '8px 4px',
+                  minHeight: 62,
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
+                  {day} {hasDue ? '•' : ''}
+                </div>
+                {inc > 0 && <div className="text-income" style={{ fontSize: '0.68rem' }}>+{Math.round(inc)}</div>}
+                {exp > 0 && <div className="text-expense" style={{ fontSize: '0.68rem' }}>-{Math.round(exp)}</div>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginBottom: 10, fontSize: '1.05rem' }}>
+          Day {selectedDay} Activity ({selectedList.length})
+        </h3>
+        {selectedList.length === 0 ? (
+          <p className="page-subtitle">No transactions on day {selectedDay}.</p>
+        ) : (
+          selectedList.map((t) => (
+            <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+              <span>
+                {t.category_name || t.type} {t.notes ? `· ${t.notes}` : ''}
+              </span>
+              <strong className={t.type === 'income' ? 'text-income' : 'text-expense'}>
+                {t.type === 'income' ? '+' : '-'}
+                {fmtMoney(t.amount)}
+              </strong>
+            </div>
+          ))
+        )}
+      </div>
+    </>
+  );
+}
+
+function CsvImportModal({
+  accounts,
+  onClose,
+  onImported,
+}: {
+  accounts: Account[];
+  onClose: () => void;
+  onImported: () => Promise<void>;
+}) {
+  const [csvText, setCsvText] = useState('');
+  const [accId, setAccId] = useState(accounts[0]?.id || '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await api.importCsv(csvText, accId || null);
+      setMsg(`Imported ${res.imported} row(s), skipped ${res.skipped} duplicate/invalid row(s).`);
+      setTimeout(() => {
+        onImported();
+      }, 900);
+    } catch (err: unknown) {
+      setMsg(err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <div className="modal-header">
+          <h3>Import Transactions (CSV)</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <p className="page-subtitle" style={{ marginBottom: 10 }}>
+          Paste CSV with columns: <code>Date,Type,Category,Account,Amount,Notes</code> (duplicates are auto-skipped).
+        </p>
+        {msg && <div className="card" style={{ padding: 10, marginBottom: 10 }}>{msg}</div>}
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="field">
+            <label>Default Account</label>
+            <select value={accId} onChange={(e) => setAccId(e.target.value)}>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>CSV Content</label>
+            <textarea
+              rows={6}
+              required
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              placeholder={'Date,Type,Category,Account,Amount,Notes\n2026-12-28,expense,Food & Dining,UPI / Digital,250,Lunch'}
+            />
+          </div>
+          <button className="btn btn-primary" disabled={busy}>
+            {busy ? 'Importing...' : 'Import CSV'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function DebtModal({
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [personName, setPersonName] = useState('');
+  const [direction, setDirection] = useState<'lent' | 'borrowed'>('lent');
+  const [amount, setAmount] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [accId, setAccId] = useState('');
+  const [notes, setNotes] = useState('');
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await api.createDebt({
+      person_name: personName,
+      direction,
+      principal_amount: Number(amount),
+      due_date: dueDate ? `${dueDate}T00:00:00Z` : null,
+      payment_method_id: accId || null,
+      notes: notes || undefined,
+    });
+    await onSaved();
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <div className="modal-header">
+          <h3>Add Debt / Loan (Udhaar)</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="tabs">
+            <button type="button" className={`tab-btn ${direction === 'lent' ? 'active' : ''}`} onClick={() => setDirection('lent')}>
+              Lent (To Receive)
+            </button>
+            <button type="button" className={`tab-btn ${direction === 'borrowed' ? 'active' : ''}`} onClick={() => setDirection('borrowed')}>
+              Borrowed (To Pay)
+            </button>
+          </div>
+          <div className="field">
+            <label>Person / Lender Name</label>
+            <input required value={personName} onChange={(e) => setPersonName(e.target.value)} placeholder="e.g. Karthik" />
+          </div>
+          <div className="form-grid">
+            <div className="field">
+              <label>Amount (₹)</label>
+              <input type="number" step="0.01" min="1" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Due Date (optional)</label>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label>Account (optional, updates balance)</label>
+            <select value={accId} onChange={(e) => setAccId(e.target.value)}>
+              <option value="">None</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Notes</label>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note" />
+          </div>
+          <button className="btn btn-primary">Save Record</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function SettleDebtModal({
+  debt,
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  debt: Debt;
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [amount, setAmount] = useState(String(debt.remaining_amount));
+  const [accId, setAccId] = useState(accounts[0]?.id || '');
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await api.settleDebt(debt.id, { amount: Number(amount), payment_method_id: accId || null });
+    await onSaved();
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <div className="modal-header">
+          <h3>Settle: {debt.person_name}</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="field">
+            <label>Amount to Settle (₹)</label>
+            <input type="number" step="0.01" min="1" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Account</label>
+            <select value={accId} onChange={(e) => setAccId(e.target.value)}>
+              <option value="">None</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button className="btn btn-primary">Confirm Settlement</button>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 function WebSipDueModal({

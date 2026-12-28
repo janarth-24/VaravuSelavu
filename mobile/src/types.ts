@@ -20,6 +20,9 @@ export interface Account {
   name: string;
   type: AccountType;
   balance: string;
+  credit_limit?: string | null;
+  statement_day?: number | null;
+  due_day?: number | null;
 }
 
 export interface Category {
@@ -70,6 +73,8 @@ export interface Investment {
   sip_account_id?: string | null;
   sip_last_paid_month?: string | null;
   is_sip_due?: boolean;
+  interest_rate?: string | null;
+  maturity_date?: string | null;
 }
 
 export type Period = 'day' | 'week' | 'month' | 'year';
@@ -119,4 +124,15 @@ export interface BillReminder {
   payment_method_id?: string | null;
   payment_method_name?: string | null;
   is_paid_this_month: boolean;
+}
+
+export interface Debt {
+  id: string;
+  person_name: string;
+  direction: 'lent' | 'borrowed';
+  principal_amount: string;
+  remaining_amount: string;
+  due_date?: string | null;
+  notes?: string | null;
+  created_at: string;
 }

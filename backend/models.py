@@ -23,6 +23,7 @@ class User(Base):
     investment_transactions = relationship("InvestmentTransaction", back_populates="user", cascade="all, delete-orphan")
     bill_reminders = relationship("BillReminder", back_populates="user", cascade="all, delete-orphan")
     savings_goals = relationship("SavingsGoal", back_populates="user", cascade="all, delete-orphan")
+    debts = relationship("Debt", back_populates="user", cascade="all, delete-orphan")
 
 
 class Category(Base):
@@ -48,6 +49,9 @@ class PaymentMethod(Base):
     name = Column(String(50), nullable=False)
     type = Column(String(20), nullable=True)  # 'cash', 'bank', 'upi', 'card', 'wallet'
     balance = Column(Numeric(12, 2), nullable=False, default=0)
+    credit_limit = Column(Numeric(12, 2), nullable=True)
+    statement_day = Column(Integer, nullable=True)
+    due_day = Column(Integer, nullable=True)
 
     user = relationship("User", back_populates="payment_methods")
     transactions = relationship(
@@ -115,6 +119,8 @@ class Investment(Base):
     quantity = Column(Numeric(16, 6), nullable=False, default=0)
     avg_buy_price = Column(Numeric(14, 2), nullable=False, default=0)
     current_price = Column(Numeric(14, 2), nullable=False, default=0)
+    interest_rate = Column(Numeric(6, 2), nullable=True)
+    maturity_date = Column(DateTime(timezone=False), nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
@@ -174,3 +180,19 @@ class SavingsGoal(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     user = relationship("User", back_populates="savings_goals")
+
+
+class Debt(Base):
+    __tablename__ = "debts"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    person_name = Column(String(100), nullable=False)
+    direction = Column(String(15), nullable=False)  # 'lent' or 'borrowed'
+    principal_amount = Column(Numeric(12, 2), nullable=False)
+    remaining_amount = Column(Numeric(12, 2), nullable=False)
+    due_date = Column(DateTime(timezone=False), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="debts")

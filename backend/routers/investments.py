@@ -43,6 +43,8 @@ def serialize_investment(inv: Investment) -> InvestmentOut:
         current_value=current_value,
         unrealized_pnl=unrealized_pnl,
         pnl_percent=round(pnl_percent, 2),
+        interest_rate=inv.interest_rate,
+        maturity_date=inv.maturity_date,
         notes=inv.notes,
         created_at=inv.created_at,
         updated_at=inv.updated_at,
@@ -99,6 +101,8 @@ async def create_investment(
         quantity=payload.quantity,
         avg_buy_price=payload.avg_buy_price,
         current_price=current_price,
+        interest_rate=payload.interest_rate,
+        maturity_date=payload.maturity_date.replace(tzinfo=None) if payload.maturity_date else None,
         notes=payload.notes,
     )
     db.add(inv)

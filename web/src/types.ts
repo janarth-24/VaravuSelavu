@@ -20,6 +20,9 @@ export interface Account {
   name: string;
   type: AccountType;
   balance: string;
+  credit_limit?: string | null;
+  statement_day?: number | null;
+  due_day?: number | null;
 }
 
 export interface Category {
@@ -67,6 +70,8 @@ export interface Investment {
   current_value: string;
   unrealized_pnl: string;
   pnl_percent: number;
+  interest_rate?: string | null;
+  maturity_date?: string | null;
   notes?: string | null;
 }
 
@@ -134,4 +139,25 @@ export interface SavingsGoal {
   target_amount: string;
   current_amount: string;
   created_at: string;
+}
+
+export interface Debt {
+  id: string;
+  person_name: string;
+  direction: 'lent' | 'borrowed';
+  principal_amount: string;
+  remaining_amount: string;
+  due_date?: string | null;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface ParseTextResult {
+  amount?: string | null;
+  type: TxType;
+  category_id?: string | null;
+  category_name?: string | null;
+  payment_method_id?: string | null;
+  payment_method_name?: string | null;
+  notes: string;
 }

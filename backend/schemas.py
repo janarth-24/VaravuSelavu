@@ -52,6 +52,9 @@ class AccountBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=50)
     type: Literal["cash", "bank", "upi", "card", "wallet"] = "bank"
     balance: Decimal = Decimal("0.00")
+    credit_limit: Optional[Decimal] = None
+    statement_day: Optional[int] = Field(None, ge=1, le=31)
+    due_day: Optional[int] = Field(None, ge=1, le=31)
 
 
 class AccountCreate(AccountBase):
@@ -62,6 +65,9 @@ class AccountUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=50)
     type: Optional[Literal["cash", "bank", "upi", "card", "wallet"]] = None
     balance: Optional[Decimal] = None
+    credit_limit: Optional[Decimal] = None
+    statement_day: Optional[int] = Field(None, ge=1, le=31)
+    due_day: Optional[int] = Field(None, ge=1, le=31)
 
 
 class AccountOut(AccountBase):
@@ -130,6 +136,8 @@ class InvestmentCreate(BaseModel):
     current_price: Optional[Decimal] = Field(default=None, ge=0)
     returns_amount: Optional[Decimal] = None
     payment_method_id: Optional[UUID] = None
+    interest_rate: Optional[Decimal] = None
+    maturity_date: Optional[datetime] = None
     notes: Optional[str] = None
 
 
@@ -154,6 +162,8 @@ class InvestmentOut(BaseModel):
     current_value: Decimal
     unrealized_pnl: Decimal
     pnl_percent: float
+    interest_rate: Optional[Decimal] = None
+    maturity_date: Optional[datetime] = None
     notes: Optional[str] = None
     created_at: datetime
     updated_at: datetime
@@ -269,3 +279,55 @@ class GoalOut(BaseModel):
     target_amount: Decimal
     current_amount: Decimal
     created_at: datetime
+
+
+# --- Debts & Loans ---
+class DebtCreate(BaseModel):
+    person_name: str = Field(..., min_length=1, max_length=100)
+    direction: Literal["lent", "borrowed"]
+    principal_amount: Decimal = Field(..., gt=0)
+    due_date: Optional[datetime] = None
+    payment_method_id: Optional[UUID] = None
+    notes: Optional[str] = None
+
+
+class DebtSettle(BaseModel):
+    amount: Decimal = Field(..., gt=0)
+    payment_method_id: Optional[UUID] = None
+
+
+class DebtOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    person_name: str
+    direction: Literal["lent", "borrowed"]
+    principal_amount: Decimal
+    remaining_amount: Decimal
+    due_date: Optional[datetime] = None
+    notes: Optional[str] = None
+    created_at: datetime
+
+
+# --- Smart Text Parse & CSV Import ---
+class ParseTextRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+
+
+class ParseTextOut(BaseModel):
+    amount: Optional[Decimal] = None
+    type: Literal["income", "expense", "transfer"] = "expense"
+    category_id: Optional[UUID] = None
+    category_name: Optional[str] = None
+    payment_method_id: Optional[UUID] = None
+    payment_method_name: Optional[str] = None
+    notes: str
+
+
+class CsvImportRequest(BaseModel):
+    csv_text: str = Field(..., min_length=1)
+    default_payment_method_id: Optional[UUID] = None
+
+
+class CsvImportOut(BaseModel):
+    imported: int
+    skipped: int

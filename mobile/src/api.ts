@@ -9,6 +9,7 @@ import type {
   Budget,
   Category,
   DashboardSummary,
+  Debt,
   Investment,
   InvestmentAction,
   Period,
@@ -72,6 +73,7 @@ interface SyncIdMap {
   budgets: Record<string, string>;
   goals: Record<string, string>;
   bills?: Record<string, string>;
+  debts?: Record<string, string>;
 }
 
 interface StoredUser extends AuthUser {
@@ -100,6 +102,8 @@ interface StoredInvestment {
   sip_amount?: number | null;
   sip_account_id?: string | null;
   sip_last_paid_month?: string | null;
+  interest_rate?: number | null;
+  maturity_date?: string | null;
   created_at: string;
 }
 
@@ -109,6 +113,21 @@ interface StoredAccount {
   name: string;
   type: AccountType;
   balance: number;
+  credit_limit?: number | null;
+  statement_day?: number | null;
+  due_day?: number | null;
+}
+
+interface StoredDebt {
+  id: string;
+  user_id: string;
+  person_name: string;
+  direction: 'lent' | 'borrowed';
+  principal_amount: number;
+  remaining_amount: number;
+  due_date?: string | null;
+  notes?: string | null;
+  created_at: string;
 }
 
 interface StoredCategory {
@@ -159,6 +178,7 @@ interface OfflineDB {
   investments: StoredInvestment[];
   goals: StoredGoal[];
   bills: StoredBill[];
+  debts?: StoredDebt[];
 }
 
 const DEFAULT_CATEGORIES: { name: string; type: 'income' | 'expense' }[] = [
@@ -202,12 +222,13 @@ async function loadDB(): Promise<OfflineDB> {
         investments: parsed.investments || [],
         goals: parsed.goals || [],
         bills: parsed.bills || [],
+        debts: parsed.debts || [],
       };
     }
   } catch {
     // ignore corrupted data
   }
-  return { users: [], accounts: [], categories: [], transactions: [], budgets: [], investments: [], goals: [], bills: [] };
+  return { users: [], accounts: [], categories: [], transactions: [], budgets: [], investments: [], goals: [], bills: [], debts: [] };
 }
 
 async function saveDB(db: OfflineDB): Promise<void> {
@@ -310,6 +331,8 @@ function serializeInvestment(inv: StoredInvestment): Investment {
     sip_account_id: inv.sip_account_id ?? null,
     sip_last_paid_month: inv.sip_last_paid_month ?? null,
     is_sip_due: isSipDue,
+    interest_rate: inv.interest_rate !== undefined && inv.interest_rate !== null ? String(inv.interest_rate) : null,
+    maturity_date: inv.maturity_date ?? null,
   };
 }
 
@@ -516,19 +539,61 @@ export const api = {
     const db = await loadDB();
     return db.accounts
       .filter((a) => a.user_id === userId)
-      .map((a) => ({ id: a.id, name: a.name, type: a.type, balance: a.balance.toFixed(2) }));
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        type: a.type,
+        balance: a.balance.toFixed(2),
+        credit_limit: a.credit_limit != null ? a.credit_limit.toFixed(2) : null,
+        statement_day: a.statement_day ?? null,
+        due_day: a.due_day ?? null,
+      }));
   },
 
-  createAccount: async (data: { name: string; type: AccountType; balance: number }): Promise<Account> => {
+  createAccount: async (data: {
+    name: string;
+    type: AccountType;
+    balance: number;
+    credit_limit?: number | null;
+    statement_day?: number | null;
+    due_day?: number | null;
+  }): Promise<Account> => {
     const userId = requireUserId();
     const db = await loadDB();
-    const acc: StoredAccount = { id: uid(), user_id: userId, name: data.name.trim(), type: data.type, balance: data.balance };
+    const acc: StoredAccount = {
+      id: uid(),
+      user_id: userId,
+      name: data.name.trim(),
+      type: data.type,
+      balance: data.balance,
+      credit_limit: data.credit_limit ?? null,
+      statement_day: data.statement_day ?? null,
+      due_day: data.due_day ?? null,
+    };
     db.accounts.push(acc);
     await saveDB(db);
-    return { id: acc.id, name: acc.name, type: acc.type, balance: acc.balance.toFixed(2) };
+    return {
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      balance: acc.balance.toFixed(2),
+      credit_limit: acc.credit_limit != null ? acc.credit_limit.toFixed(2) : null,
+      statement_day: acc.statement_day ?? null,
+      due_day: acc.due_day ?? null,
+    };
   },
 
-  updateAccount: async (id: string, data: { name?: string; type?: AccountType; balance?: number }): Promise<Account> => {
+  updateAccount: async (
+    id: string,
+    data: {
+      name?: string;
+      type?: AccountType;
+      balance?: number;
+      credit_limit?: number | null;
+      statement_day?: number | null;
+      due_day?: number | null;
+    }
+  ): Promise<Account> => {
     const userId = requireUserId();
     const db = await loadDB();
     const acc = db.accounts.find((a) => a.id === id && a.user_id === userId);
@@ -536,8 +601,19 @@ export const api = {
     if (data.name !== undefined) acc.name = data.name.trim();
     if (data.type !== undefined) acc.type = data.type;
     if (data.balance !== undefined) acc.balance = data.balance;
+    if (data.credit_limit !== undefined) acc.credit_limit = data.credit_limit;
+    if (data.statement_day !== undefined) acc.statement_day = data.statement_day;
+    if (data.due_day !== undefined) acc.due_day = data.due_day;
     await saveDB(db);
-    return { id: acc.id, name: acc.name, type: acc.type, balance: acc.balance.toFixed(2) };
+    return {
+      id: acc.id,
+      name: acc.name,
+      type: acc.type,
+      balance: acc.balance.toFixed(2),
+      credit_limit: acc.credit_limit != null ? acc.credit_limit.toFixed(2) : null,
+      statement_day: acc.statement_day ?? null,
+      due_day: acc.due_day ?? null,
+    };
   },
 
   deleteAccount: async (id: string): Promise<void> => {
@@ -729,6 +805,8 @@ export const api = {
     payment_method_id?: string | null;
     sip_day?: number | null;
     sip_amount?: number | null;
+    interest_rate?: number | null;
+    maturity_date?: string | null;
   }): Promise<Investment> => {
     const userId = requireUserId();
     const db = await loadDB();
@@ -754,6 +832,8 @@ export const api = {
       sip_amount: isSip ? (data.sip_amount && data.sip_amount > 0 ? data.sip_amount : totalCost) : null,
       sip_account_id: isSip ? (data.payment_method_id ?? null) : null,
       sip_last_paid_month: isSip && totalCost > 0 ? curMonth : null,
+      interest_rate: data.interest_rate ?? null,
+      maturity_date: data.maturity_date ?? null,
       created_at: new Date().toISOString(),
     };
     db.investments.push(inv);
@@ -1068,6 +1148,170 @@ export const api = {
     const db = await loadDB();
     db.bills = db.bills.filter((b) => !(b.id === id && b.user_id === userId));
     await saveDB(db);
+  },
+
+  listDebts: async (): Promise<Debt[]> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    return (db.debts || [])
+      .filter((d) => d.user_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .map((d) => ({
+        id: d.id,
+        person_name: d.person_name,
+        direction: d.direction,
+        principal_amount: d.principal_amount.toFixed(2),
+        remaining_amount: d.remaining_amount.toFixed(2),
+        due_date: d.due_date ?? null,
+        notes: d.notes ?? null,
+        created_at: d.created_at,
+      }));
+  },
+
+  createDebt: async (data: {
+    person_name: string;
+    direction: 'lent' | 'borrowed';
+    principal_amount: number;
+    due_date?: string | null;
+    payment_method_id?: string | null;
+    notes?: string;
+  }): Promise<Debt> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.debts = db.debts || [];
+    const debt: StoredDebt = {
+      id: uid(),
+      user_id: userId,
+      person_name: data.person_name.trim(),
+      direction: data.direction,
+      principal_amount: data.principal_amount,
+      remaining_amount: data.principal_amount,
+      due_date: data.due_date ?? null,
+      notes: data.notes ?? null,
+      created_at: new Date().toISOString(),
+    };
+    db.debts.push(debt);
+    if (data.payment_method_id) {
+      const acc = db.accounts.find((a) => a.id === data.payment_method_id && a.user_id === userId);
+      if (acc) {
+        acc.balance += data.direction === 'lent' ? -data.principal_amount : data.principal_amount;
+      }
+      db.transactions.push({
+        id: uid(),
+        user_id: userId,
+        amount: data.principal_amount,
+        type: data.direction === 'lent' ? 'expense' : 'income',
+        payment_method_id: data.payment_method_id,
+        tx_date: new Date().toISOString(),
+        notes: `${data.direction === 'lent' ? 'Lent to' : 'Borrowed from'} ${debt.person_name}`,
+      });
+    }
+    await saveDB(db);
+    return {
+      id: debt.id,
+      person_name: debt.person_name,
+      direction: debt.direction,
+      principal_amount: debt.principal_amount.toFixed(2),
+      remaining_amount: debt.remaining_amount.toFixed(2),
+      due_date: debt.due_date ?? null,
+      notes: debt.notes ?? null,
+      created_at: debt.created_at,
+    };
+  },
+
+  settleDebt: async (id: string, data: { amount: number; payment_method_id?: string | null }): Promise<Debt> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.debts = db.debts || [];
+    const debt = db.debts.find((d) => d.id === id && d.user_id === userId);
+    if (!debt) throw new Error('Debt record not found');
+    const payAmt = Math.min(data.amount, debt.remaining_amount);
+    debt.remaining_amount = Math.max(0, debt.remaining_amount - payAmt);
+    if (data.payment_method_id && payAmt > 0) {
+      const acc = db.accounts.find((a) => a.id === data.payment_method_id && a.user_id === userId);
+      if (acc) {
+        acc.balance += debt.direction === 'lent' ? payAmt : -payAmt;
+      }
+      db.transactions.push({
+        id: uid(),
+        user_id: userId,
+        amount: payAmt,
+        type: debt.direction === 'lent' ? 'income' : 'expense',
+        payment_method_id: data.payment_method_id,
+        tx_date: new Date().toISOString(),
+        notes: `${debt.direction === 'lent' ? 'Debt Repaid by' : 'Debt Paid to'} ${debt.person_name}`,
+      });
+    }
+    await saveDB(db);
+    return {
+      id: debt.id,
+      person_name: debt.person_name,
+      direction: debt.direction,
+      principal_amount: debt.principal_amount.toFixed(2),
+      remaining_amount: debt.remaining_amount.toFixed(2),
+      due_date: debt.due_date ?? null,
+      notes: debt.notes ?? null,
+      created_at: debt.created_at,
+    };
+  },
+
+  deleteDebt: async (id: string): Promise<void> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.debts = (db.debts || []).filter((d) => !(d.id === id && d.user_id === userId));
+    await saveDB(db);
+  },
+
+  parseTransactionText: async (text: string): Promise<{
+    amount: number | null;
+    type: TxType;
+    category_id: string | null;
+    payment_method_id: string | null;
+    notes: string;
+  }> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const lower = text.trim().toLowerCase();
+    const m = lower.match(/(?:rs\.?|inr|₹)?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/);
+    const amount = m ? Number(m[1].replace(/,/g, '')) : null;
+    let type: TxType = 'expense';
+    if (/(received|salary|income|credited|earned|refund|bonus|dividend)/.test(lower)) type = 'income';
+    else if (/(transfer|moved|sent to bank)/.test(lower)) type = 'transfer';
+
+    const cats = db.categories.filter((c) => c.user_id === userId && c.type === type);
+    const accs = db.accounts.filter((a) => a.user_id === userId);
+    const kwMap: Record<string, string[]> = {
+      food: ['food', 'lunch', 'dinner', 'breakfast', 'swiggy', 'zomato', 'tea', 'coffee', 'hotel'],
+      grocer: ['grocery', 'groceries', 'milk', 'vegetables', 'zepto', 'blinkit'],
+      transport: ['petrol', 'diesel', 'uber', 'ola', 'rapido', 'metro', 'bus', 'train', 'auto', 'fuel'],
+      rent: ['rent', 'eb', 'electricity', 'water', 'wifi', 'recharge', 'bill'],
+      shop: ['amazon', 'flipkart', 'myntra', 'shopping', 'clothes'],
+      health: ['hospital', 'pharmacy', 'medicine', 'doctor'],
+      salary: ['salary', 'payroll', 'stipend'],
+    };
+    let matchedCat = cats.find((c) => lower.includes(c.name.toLowerCase()));
+    if (!matchedCat) {
+      for (const [grp, words] of Object.entries(kwMap)) {
+        if (words.some((w) => lower.includes(w))) {
+          matchedCat = cats.find((c) => c.name.toLowerCase().includes(grp));
+          if (matchedCat) break;
+        }
+      }
+    }
+    let matchedAcc = accs.find((a) => lower.includes(a.name.toLowerCase()) || lower.includes(a.type));
+    if (!matchedAcc && accs.length > 0) {
+      if (/(upi|gpay|phonepe|paytm)/.test(lower)) matchedAcc = accs.find((a) => a.type === 'upi') || accs[0];
+      else if (lower.includes('cash')) matchedAcc = accs.find((a) => a.type === 'cash') || accs[0];
+      else if (lower.includes('card')) matchedAcc = accs.find((a) => a.type === 'card') || accs[0];
+      else matchedAcc = accs[0];
+    }
+    return {
+      amount,
+      type,
+      category_id: matchedCat?.id ?? null,
+      payment_method_id: matchedAcc?.id ?? null,
+      notes: text.trim(),
+    };
   },
 
   exportOfflineBackupJson: async (): Promise<string> => {

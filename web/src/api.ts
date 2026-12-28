@@ -8,9 +8,11 @@ import type {
   Budget,
   Category,
   DashboardSummary,
+  Debt,
   Investment,
   InvestmentAction,
   InvestmentTx,
+  ParseTextResult,
   Period,
   SavingsGoal,
   Transaction,
@@ -93,10 +95,25 @@ export const api = {
   },
 
   listAccounts: () => request<Account[]>('/accounts'),
-  createAccount: (data: { name: string; type: AccountType; balance: number }) =>
-    request<Account>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
-  updateAccount: (id: string, data: { name?: string; type?: AccountType; balance?: number }) =>
-    request<Account>(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  createAccount: (data: {
+    name: string;
+    type: AccountType;
+    balance: number;
+    credit_limit?: number | null;
+    statement_day?: number | null;
+    due_day?: number | null;
+  }) => request<Account>('/accounts', { method: 'POST', body: JSON.stringify(data) }),
+  updateAccount: (
+    id: string,
+    data: {
+      name?: string;
+      type?: AccountType;
+      balance?: number;
+      credit_limit?: number | null;
+      statement_day?: number | null;
+      due_day?: number | null;
+    }
+  ) => request<Account>(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteAccount: (id: string) => request<void>(`/accounts/${id}`, { method: 'DELETE' }),
 
   listCategories: () => request<Category[]>('/categories'),
@@ -129,6 +146,13 @@ export const api = {
     notes?: string;
   }) => request<Transaction>('/transactions', { method: 'POST', body: JSON.stringify(data) }),
   deleteTransaction: (id: string) => request<void>(`/transactions/${id}`, { method: 'DELETE' }),
+  parseText: (text: string) =>
+    request<ParseTextResult>('/transactions/parse-text', { method: 'POST', body: JSON.stringify({ text }) }),
+  importCsv: (csv_text: string, default_payment_method_id?: string | null) =>
+    request<{ imported: number; skipped: number }>('/transactions/import/csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv_text, default_payment_method_id }),
+    }),
 
   listBudgets: (month: number, year: number) =>
     request<Budget[]>(`/budgets?month=${month}&year=${year}`),
@@ -146,6 +170,8 @@ export const api = {
     current_price?: number;
     returns_amount?: number;
     payment_method_id?: string | null;
+    interest_rate?: number | null;
+    maturity_date?: string | null;
     notes?: string;
   }) => request<Investment>('/investments', { method: 'POST', body: JSON.stringify(data) }),
   updateInvestment: (id: string, data: { current_price?: number; returns_amount?: number; name?: string }) =>
@@ -181,6 +207,19 @@ export const api = {
   contributeGoal: (id: string, data: { amount: number; payment_method_id?: string | null }) =>
     request<SavingsGoal>(`/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(data) }),
   deleteGoal: (id: string) => request<void>(`/goals/${id}`, { method: 'DELETE' }),
+
+  listDebts: () => request<Debt[]>('/debts'),
+  createDebt: (data: {
+    person_name: string;
+    direction: 'lent' | 'borrowed';
+    principal_amount: number;
+    due_date?: string | null;
+    payment_method_id?: string | null;
+    notes?: string;
+  }) => request<Debt>('/debts', { method: 'POST', body: JSON.stringify(data) }),
+  settleDebt: (id: string, data: { amount: number; payment_method_id?: string | null }) =>
+    request<Debt>(`/debts/${id}/settle`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteDebt: (id: string) => request<void>(`/debts/${id}`, { method: 'DELETE' }),
 };
 
 export function fmtMoney(val: string | number | undefined | null): string {
