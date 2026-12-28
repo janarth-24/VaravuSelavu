@@ -65,6 +65,11 @@ export interface Investment {
   current_value: string;
   unrealized_pnl: string;
   pnl_percent: number;
+  sip_day?: number | null;
+  sip_amount?: string | null;
+  sip_account_id?: string | null;
+  sip_last_paid_month?: string | null;
+  is_sip_due?: boolean;
 }
 
 export type Period = 'day' | 'week' | 'month' | 'year';

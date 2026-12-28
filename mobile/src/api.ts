@@ -96,6 +96,10 @@ interface StoredInvestment {
   quantity: number;
   avg_buy_price: number;
   current_price: number;
+  sip_day?: number | null;
+  sip_amount?: number | null;
+  sip_account_id?: string | null;
+  sip_last_paid_month?: string | null;
   created_at: string;
 }
 
@@ -281,6 +285,14 @@ function serializeInvestment(inv: StoredInvestment): Investment {
   const current = inv.quantity * inv.current_price;
   const pnl = current - invested;
   const pnlPct = invested > 0 ? Math.round((pnl / invested) * 10000) / 100 : 0;
+  const now = new Date();
+  const curMonth = now.toISOString().slice(0, 7);
+  const isSipDue =
+    inv.asset_type === 'sip' &&
+    typeof inv.sip_day === 'number' &&
+    inv.sip_day >= 1 &&
+    now.getDate() >= inv.sip_day &&
+    inv.sip_last_paid_month !== curMonth;
   return {
     id: inv.id,
     name: inv.name,
@@ -293,6 +305,11 @@ function serializeInvestment(inv: StoredInvestment): Investment {
     current_value: current.toFixed(2),
     unrealized_pnl: pnl.toFixed(2),
     pnl_percent: pnlPct,
+    sip_day: inv.sip_day ?? null,
+    sip_amount: inv.sip_amount !== undefined && inv.sip_amount !== null ? inv.sip_amount.toFixed(2) : null,
+    sip_account_id: inv.sip_account_id ?? null,
+    sip_last_paid_month: inv.sip_last_paid_month ?? null,
+    is_sip_due: isSipDue,
   };
 }
 
@@ -710,6 +727,8 @@ export const api = {
     current_price?: number;
     returns_amount?: number;
     payment_method_id?: string | null;
+    sip_day?: number | null;
+    sip_amount?: number | null;
   }): Promise<Investment> => {
     const userId = requireUserId();
     const db = await loadDB();
@@ -719,6 +738,9 @@ export const api = {
       curPrice = Math.max(0, data.avg_buy_price + data.returns_amount / data.quantity);
     }
 
+    const totalCost = data.quantity * data.avg_buy_price;
+    const isSip = data.asset_type === 'sip';
+    const curMonth = new Date().toISOString().slice(0, 7);
     const inv: StoredInvestment = {
       id: uid(),
       user_id: userId,
@@ -728,11 +750,13 @@ export const api = {
       quantity: data.quantity,
       avg_buy_price: data.avg_buy_price,
       current_price: curPrice,
+      sip_day: isSip ? Math.min(28, Math.max(1, Math.round(data.sip_day || 5))) : null,
+      sip_amount: isSip ? (data.sip_amount && data.sip_amount > 0 ? data.sip_amount : totalCost) : null,
+      sip_account_id: isSip ? (data.payment_method_id ?? null) : null,
+      sip_last_paid_month: isSip && totalCost > 0 ? curMonth : null,
       created_at: new Date().toISOString(),
     };
     db.investments.push(inv);
-
-    const totalCost = data.quantity * data.avg_buy_price;
     if (totalCost > 0) {
       if (data.payment_method_id) {
         const acc = db.accounts.find((a) => a.id === data.payment_method_id && a.user_id === userId);
@@ -759,6 +783,38 @@ export const api = {
       });
     }
 
+    await saveDB(db);
+    return serializeInvestment(inv);
+  },
+
+  paySipInstallment: async (investmentId: string, accountId?: string | null): Promise<Investment> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const inv = db.investments.find((i) => i.id === investmentId && i.user_id === userId);
+    if (!inv) throw new Error('SIP investment not found');
+    const sipAmt = inv.sip_amount && inv.sip_amount > 0 ? inv.sip_amount : inv.avg_buy_price;
+    const accId = accountId !== undefined ? accountId : inv.sip_account_id ?? null;
+    if (accId) {
+      const acc = db.accounts.find((a) => a.id === accId && a.user_id === userId);
+      if (acc) acc.balance -= sipAmt;
+    }
+    if (inv.avg_buy_price > 0) {
+      inv.quantity += sipAmt / inv.avg_buy_price;
+    } else {
+      inv.quantity += 1;
+      inv.avg_buy_price = sipAmt;
+      inv.current_price = sipAmt;
+    }
+    inv.sip_last_paid_month = new Date().toISOString().slice(0, 7);
+    db.transactions.push({
+      id: uid(),
+      user_id: userId,
+      amount: sipAmt,
+      type: 'expense',
+      payment_method_id: accId,
+      tx_date: new Date().toISOString(),
+      notes: `SIP Installment: ${inv.name}`,
+    });
     await saveDB(db);
     return serializeInvestment(inv);
   },

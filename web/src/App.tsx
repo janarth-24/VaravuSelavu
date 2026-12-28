@@ -55,6 +55,34 @@ const ASSET_LABELS: Record<AssetType, string> = {
   other: 'Other',
 };
 
+interface WebSipMeta {
+  sipDay: number;
+  sipAmount: number;
+  accountId: string | null;
+  lastPaidMonth?: string | null;
+}
+
+const WEB_SIP_KEY = 'vs_web_sip_meta_v1';
+function getWebSipMap(): Record<string, WebSipMeta> {
+  try {
+    const raw = localStorage.getItem(WEB_SIP_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, WebSipMeta>) : {};
+  } catch {
+    return {};
+  }
+}
+function saveWebSipMeta(invId: string, meta: WebSipMeta) {
+  const m = getWebSipMap();
+  m[invId] = meta;
+  localStorage.setItem(WEB_SIP_KEY, JSON.stringify(m));
+}
+function isWebSipDue(inv: Investment, meta?: WebSipMeta): boolean {
+  if (inv.asset_type !== 'sip' || !meta?.sipDay) return false;
+  const now = new Date();
+  const curMonth = now.toISOString().slice(0, 7);
+  return now.getDate() >= meta.sipDay && meta.lastPaidMonth !== curMonth;
+}
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(() => (getStoredToken() ? getStoredUser() : null));
   const [page, setPage] = useState<Page>('dashboard');
@@ -73,6 +101,8 @@ export default function App() {
   const [showBillModal, setShowBillModal] = useState(false);
   const [showGoalModal, setShowGoalModal] = useState(false);
   const [contributeGoalTarget, setContributeGoalTarget] = useState<SavingsGoal | null>(null);
+  const [dismissedSipPrompt, setDismissedSipPrompt] = useState(false);
+  const [sipMap, setSipMap] = useState<Record<string, WebSipMeta>>(() => getWebSipMap());
 
   const now = new Date();
   const [budgetMonth] = useState(now.getMonth() + 1);
@@ -572,11 +602,19 @@ export default function App() {
                     <tbody>
                       {investments.map((inv) => {
                         const pnlPos = Number(inv.unrealized_pnl) >= 0;
+                        const sMeta = sipMap[inv.id];
+                        const curMonth = new Date().toISOString().slice(0, 7);
                         return (
                           <tr key={inv.id}>
                             <td>
                               <strong>{inv.name}</strong>
                               {inv.symbol && <span className="page-subtitle" style={{ marginLeft: 6 }}>({inv.symbol})</span>}
+                              {inv.asset_type === 'sip' && sMeta && (
+                                <div className="page-subtitle" style={{ fontSize: '0.75rem', marginTop: 2 }}>
+                                  SIP Day {sMeta.sipDay} · {fmtMoney(sMeta.sipAmount)}/mo{' '}
+                                  {sMeta.lastPaidMonth === curMonth ? '· Paid' : ''}
+                                </div>
+                              )}
                             </td>
                             <td>
                               <span className="badge badge-neutral">{ASSET_LABELS[inv.asset_type]}</span>
@@ -591,6 +629,31 @@ export default function App() {
                             </td>
                             <td>
                               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {inv.asset_type === 'sip' && sMeta && sMeta.lastPaidMonth !== curMonth && (
+                                  <button
+                                    className="btn btn-primary btn-sm"
+                                    onClick={async () => {
+                                      const amt = sMeta.sipAmount || Number(inv.avg_buy_price);
+                                      const unitPrice = Number(inv.avg_buy_price) > 0 ? Number(inv.avg_buy_price) : amt;
+                                      const qty = unitPrice > 0 ? amt / unitPrice : 1;
+                                      await api.recordInvestmentTx({
+                                        investment_id: inv.id,
+                                        payment_method_id: sMeta.accountId || null,
+                                        action: 'buy',
+                                        quantity: qty,
+                                        price_per_unit: unitPrice,
+                                        total_amount: amt,
+                                        tx_date: new Date().toISOString(),
+                                        notes: `SIP Installment: ${inv.name}`,
+                                      });
+                                      saveWebSipMeta(inv.id, { ...sMeta, lastPaidMonth: curMonth });
+                                      setSipMap(getWebSipMap());
+                                      await loadAll();
+                                    }}
+                                  >
+                                    Pay SIP
+                                  </button>
+                                )}
                                 <button className="btn btn-secondary btn-sm" onClick={() => setTradeTarget(inv)}>
                                   Buy / Sell
                                 </button>
@@ -927,8 +990,40 @@ export default function App() {
           onClose={() => setShowInvModal(false)}
           onSaved={async () => {
             setShowInvModal(false);
+            setSipMap(getWebSipMap());
             await loadAll();
           }}
+        />
+      )}
+
+      {!dismissedSipPrompt && investments.some((i) => isWebSipDue(i, sipMap[i.id])) && (
+        <WebSipDueModal
+          dueSips={investments.filter((i) => isWebSipDue(i, sipMap[i.id]))}
+          sipMap={sipMap}
+          accounts={accounts}
+          onPay={async (inv, accId) => {
+            const meta = sipMap[inv.id];
+            const amt = meta?.sipAmount || Number(inv.avg_buy_price);
+            const unitPrice = Number(inv.avg_buy_price) > 0 ? Number(inv.avg_buy_price) : amt;
+            const qty = unitPrice > 0 ? amt / unitPrice : 1;
+            await api.recordInvestmentTx({
+              investment_id: inv.id,
+              payment_method_id: accId || null,
+              action: 'buy',
+              quantity: qty,
+              price_per_unit: unitPrice,
+              total_amount: amt,
+              tx_date: new Date().toISOString(),
+              notes: `SIP Installment: ${inv.name}`,
+            });
+            saveWebSipMeta(inv.id, {
+              ...meta,
+              lastPaidMonth: new Date().toISOString().slice(0, 7),
+            });
+            setSipMap(getWebSipMap());
+            await loadAll();
+          }}
+          onClose={() => setDismissedSipPrompt(true)}
         />
       )}
 
@@ -1491,12 +1586,14 @@ function InvestmentModal({
   const [returnsAmount, setReturnsAmount] = useState('');
   const [currentPrice, setCurrentPrice] = useState('');
   const [accountId, setAccountId] = useState('');
+  const [sipDay, setSipDay] = useState('5');
+  const [sipAmount, setSipAmount] = useState('');
   const [err, setErr] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await api.createInvestment({
+      const created = await api.createInvestment({
         name,
         symbol: symbol || undefined,
         asset_type: assetType,
@@ -1506,6 +1603,15 @@ function InvestmentModal({
         returns_amount: currentPrice === '' && returnsAmount !== '' ? Number(returnsAmount) : undefined,
         payment_method_id: accountId || null,
       });
+      if (assetType === 'sip') {
+        const amt = sipAmount ? Number(sipAmount) : Number(quantity) * Number(avgBuyPrice);
+        saveWebSipMeta(created.id, {
+          sipDay: Math.min(28, Math.max(1, Math.round(Number(sipDay || 5)))),
+          sipAmount: amt > 0 ? amt : Number(avgBuyPrice),
+          accountId: accountId || null,
+          lastPaidMonth: Number(quantity) * Number(avgBuyPrice) > 0 ? new Date().toISOString().slice(0, 7) : null,
+        });
+      }
       await onSaved();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed');
@@ -1544,6 +1650,26 @@ function InvestmentModal({
               ))}
             </select>
           </div>
+
+          {assetType === 'sip' && (
+            <div className="form-grid">
+              <div className="field">
+                <label>Monthly SIP Date (1–28)</label>
+                <input type="number" min="1" max="28" value={sipDay} onChange={(e) => setSipDay(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Monthly SIP Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Auto from Buy Price × Qty"
+                  value={sipAmount}
+                  onChange={(e) => setSipAmount(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="form-grid">
             <div className="field">
@@ -2065,4 +2191,72 @@ function printMonthlyStatement(user: AuthUser, dashboard: DashboardSummary, tran
     </body></html>
   `);
   win.document.close();
+}
+
+function WebSipDueModal({
+  dueSips,
+  sipMap,
+  accounts,
+  onPay,
+  onClose,
+}: {
+  dueSips: Investment[];
+  sipMap: Record<string, WebSipMeta>;
+  accounts: Account[];
+  onPay: (inv: Investment, accId: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const sip = dueSips[0];
+  const meta = sipMap[sip.id];
+  const [accId, setAccId] = useState(meta?.accountId || accounts[0]?.id || '');
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <div className="modal-header">
+          <h3 className="text-warning">SIP Installment Due</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <p className="page-subtitle" style={{ marginBottom: 12 }}>
+          Your monthly SIP for <strong>{sip.name}</strong> (Day {meta?.sipDay}) is due.
+        </p>
+        <div style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: 14 }}>
+          {fmtMoney(meta?.sipAmount || sip.avg_buy_price)}
+        </div>
+        <div className="field" style={{ marginBottom: 16 }}>
+          <label>Debit Account</label>
+          <select value={accId} onChange={(e) => setAccId(e.target.value)}>
+            <option value="">None</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({fmtMoney(a.balance)})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+          <button className="btn btn-secondary" onClick={onClose} disabled={busy}>
+            Remind Later
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onPay(sip, accId);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? 'Paying...' : 'Pay SIP Now'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }

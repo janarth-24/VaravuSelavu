@@ -71,6 +71,7 @@ export default function App() {
   const [showPinModal, setShowPinModal] = useState(false);
   const [showBillModal, setShowBillModal] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState(false);
+  const [dismissedSipPrompt, setDismissedSipPrompt] = useState(false);
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
   const [period, setPeriod] = useState<Period>('month');
@@ -605,6 +606,27 @@ export default function App() {
                             {inv.pnl_percent}%)
                           </Text>
                         </View>
+                        {inv.asset_type === 'sip' && inv.sip_day && (
+                          <View style={[styles.rowBetween, { marginTop: 6 }]}>
+                            <Text style={[styles.muted, { color: inv.is_sip_due ? '#f59e0b' : '#94a3b8' }]}>
+                              SIP Day {inv.sip_day} · {fmtMoney(inv.sip_amount || inv.avg_buy_price)}/mo
+                            </Text>
+                            {inv.sip_last_paid_month === new Date().toISOString().slice(0, 7) ? (
+                              <Text style={{ color: '#10b981', fontSize: 12, fontWeight: '600' }}>Paid This Month</Text>
+                            ) : (
+                              <Pressable
+                                style={[styles.primaryBtn, { paddingVertical: 5, paddingHorizontal: 10 }]}
+                                onPress={async () => {
+                                  await api.paySipInstallment(inv.id);
+                                  await loadAll();
+                                  Alert.alert('SIP Paid', `${inv.name} monthly SIP recorded.`);
+                                }}
+                              >
+                                <Text style={[styles.primaryBtnText, { fontSize: 12 }]}>Pay SIP</Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        )}
                         <View style={[styles.actionRow, { marginTop: 12 }]}>
                           <Pressable style={styles.secondaryBtn} onPress={() => setTradeTarget(inv)}>
                             <Text style={styles.secondaryBtnText}>Buy / Sell</Text>
@@ -1145,6 +1167,18 @@ export default function App() {
             }}
           />
         )}
+
+        {!dismissedSipPrompt && investments.some((i) => i.is_sip_due) && (
+          <SipDueModal
+            dueSips={investments.filter((i) => i.is_sip_due)}
+            accounts={accounts}
+            onPay={async (invId, accId) => {
+              await api.paySipInstallment(invId, accId);
+              await loadAll();
+            }}
+            onClose={() => setDismissedSipPrompt(true)}
+          />
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -1414,6 +1448,73 @@ function RestoreBackupModal({
             </Pressable>
             <Pressable style={styles.primaryBtn} onPress={restore} disabled={busy}>
               <Text style={styles.primaryBtnText}>{busy ? 'Restoring...' : 'Restore Now'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function SipDueModal({
+  dueSips,
+  accounts,
+  onPay,
+  onClose,
+}: {
+  dueSips: Investment[];
+  accounts: Account[];
+  onPay: (invId: string, accId: string | null) => Promise<void>;
+  onClose: () => void;
+}) {
+  const sip = dueSips[0];
+  const [accId, setAccId] = useState<string | null>(sip.sip_account_id || accounts[0]?.id || null);
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <Text style={[styles.sectionTitle, { color: '#f59e0b' }]}>SIP Installment Due</Text>
+          <Text style={[styles.muted, { marginTop: 4 }]}>
+            Your monthly SIP for <Text style={{ color: '#f8fafc', fontWeight: '700' }}>{sip.name}</Text> (Day{' '}
+            {sip.sip_day}) is due.
+          </Text>
+          <Text style={[styles.bigValue, { fontSize: 24, marginVertical: 10 }]}>
+            {fmtMoney(sip.sip_amount || sip.avg_buy_price)}
+          </Text>
+          <Text style={[styles.muted, { marginBottom: 6 }]}>Debit Account:</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {accounts.map((a) => (
+                <Pressable
+                  key={a.id}
+                  style={[styles.pill, accId === a.id && styles.pillActive]}
+                  onPress={() => setAccId(a.id)}
+                >
+                  <Text style={[styles.pillText, accId === a.id && styles.pillTextActive]}>{a.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={busy}>
+              <Text style={styles.secondaryBtnText}>Remind Later</Text>
+            </Pressable>
+            <Pressable
+              style={styles.primaryBtn}
+              disabled={busy}
+              onPress={async () => {
+                setBusy(true);
+                try {
+                  await onPay(sip.id, accId);
+                  Alert.alert('SIP Paid', `${sip.name} installment recorded.`);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <Text style={styles.primaryBtnText}>{busy ? 'Paying...' : 'Pay SIP Now'}</Text>
             </Pressable>
           </View>
         </View>
@@ -2020,6 +2121,8 @@ function AddInvestmentModal({
   const [price, setPrice] = useState('');
   const [returnsAmount, setReturnsAmount] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [sipDay, setSipDay] = useState('5');
+  const [sipAmount, setSipAmount] = useState('');
 
   async function save() {
     if (!name.trim() || !price) return;
@@ -2031,11 +2134,19 @@ function AddInvestmentModal({
       avg_buy_price: Number(price),
       returns_amount: returnsAmount !== '' ? Number(returnsAmount) : undefined,
       payment_method_id: accountId,
+      ...(assetType === 'sip'
+        ? {
+            sip_day: Number(sipDay || 5),
+            sip_amount: sipAmount ? Number(sipAmount) : undefined,
+          }
+        : {}),
     });
     setName('');
     setSymbol('');
     setPrice('');
     setReturnsAmount('');
+    setSipDay('5');
+    setSipAmount('');
     await onSaved();
   }
 
@@ -2095,6 +2206,26 @@ function AddInvestmentModal({
             value={returnsAmount}
             onChangeText={setReturnsAmount}
           />
+          {assetType === 'sip' && (
+            <>
+              <TextInput
+                style={[styles.input, { marginTop: 8 }]}
+                placeholder="Monthly SIP Date (1 - 28, e.g. 5)"
+                placeholderTextColor="#64748b"
+                keyboardType="number-pad"
+                value={sipDay}
+                onChangeText={setSipDay}
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 8 }]}
+                placeholder="Monthly SIP Amount ₹ (optional)"
+                placeholderTextColor="#64748b"
+                keyboardType="numeric"
+                value={sipAmount}
+                onChangeText={setSipAmount}
+              />
+            </>
+          )}
           <Text style={[styles.label, { marginTop: 10 }]}>Debit Account (optional)</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 6 }}>
             <Pressable
