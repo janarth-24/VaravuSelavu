@@ -9,7 +9,7 @@
     "splash": {
       "image": "./assets/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0b0f19"
+      "backgroundColor": "#090D16"
     },
     "platforms": ["ios", "android", "web"],
     "ios": {
@@ -19,7 +19,7 @@
       "package": "com.varavuselavu.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#0b0f19"
+        "backgroundColor": "#090D16"
       }
     },
     "plugins": [

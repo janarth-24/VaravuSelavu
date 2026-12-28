@@ -1,26 +1,26 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --primary: #0b0f19;
-  --secondary: #00B894;
-  --accent: #6C63FF;
-  --primary-hover: #5a52e0;
+  --primary: #090D16;
+  --secondary: #10D99B;
+  --accent: #7C5CFF;
+  --primary-hover: #6A48F5;
 
-  --background: #0b0f19;
-  --bg: #0b0f19;
-  --surface: #131a2a;
-  --surface-2: #1a2338;
+  --background: #090D16;
+  --bg: #090D16;
+  --surface: #111827;
+  --surface-2: #1E293B;
 
-  --income: #00B894;
-  --expense: #FF647C;
-  --transfer: #38bdf8;
-  --warning: #FFB547;
+  --income: #10D99B;
+  --expense: #FF5C7A;
+  --transfer: #38BDF8;
+  --warning: #FBBF24;
 
-  --text-primary: #f1f5f9;
-  --text: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --muted: #94a3b8;
-  --border: #26314a;
+  --text-primary: #F8FAFC;
+  --text: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --muted: #94A3B8;
+  --border: #293548;
 }
 
 * {
@@ -118,8 +118,8 @@ button, input, select, textarea {
 }
 
 .nav-btn.active {
-  background: rgba(108, 99, 255, 0.16);
-  color: #a5b4fc;
+  background: rgba(124, 92, 255, 0.18);
+  color: #C4B5FD;
   font-weight: 600;
 }
 
