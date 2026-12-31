@@ -7,14 +7,21 @@ import type {
   BillReminder,
   Budget,
   Category,
+  ChallengeMode,
+  ChallengeStatus,
+  ChallengeType,
   DashboardSummary,
   Debt,
+  FinancialHabit,
   Investment,
   InvestmentAction,
   InvestmentTx,
   ParseTextResult,
   Period,
+  SavingsChallenge,
   SavingsGoal,
+  SavingsRecord,
+  SmartSavingsSummary,
   Transaction,
   TxType,
 } from './types';
@@ -202,7 +209,7 @@ export const api = {
   deleteBill: (id: string) => request<void>(`/bills/${id}`, { method: 'DELETE' }),
 
   listGoals: () => request<SavingsGoal[]>('/goals'),
-  createGoal: (data: { name: string; target_amount: number; current_amount?: number }) =>
+  createGoal: (data: { name: string; target_amount: number; current_amount?: number; target_date?: string | null }) =>
     request<SavingsGoal>('/goals', { method: 'POST', body: JSON.stringify(data) }),
   contributeGoal: (id: string, data: { amount: number; payment_method_id?: string | null }) =>
     request<SavingsGoal>(`/goals/${id}/contribute`, { method: 'POST', body: JSON.stringify(data) }),
@@ -220,6 +227,41 @@ export const api = {
   settleDebt: (id: string, data: { amount: number; payment_method_id?: string | null }) =>
     request<Debt>(`/debts/${id}/settle`, { method: 'POST', body: JSON.stringify(data) }),
   deleteDebt: (id: string) => request<void>(`/debts/${id}`, { method: 'DELETE' }),
+
+  // --- Smart Savings Hub ---
+  getSavingsSummary: (period: Period = 'month') =>
+    request<SmartSavingsSummary>(`/savings-hub/summary?period=${period}`),
+  listSavingsChallenges: () => request<SavingsChallenge[]>('/savings-hub/challenges'),
+  createSavingsChallenge: (data: {
+    challenge_type: ChallengeType;
+    title: string;
+    mode?: ChallengeMode;
+    target_amount?: number;
+    min_amount?: number;
+    max_amount?: number;
+    step_amount?: number;
+    total_slots?: number;
+    daily_amount?: number;
+    goal_id?: string | null;
+  }) => request<SavingsChallenge>('/savings-hub/challenges', { method: 'POST', body: JSON.stringify(data) }),
+  updateSavingsChallenge: (
+    id: string,
+    data: { status?: ChallengeStatus; target_amount?: number; daily_amount?: number; min_amount?: number; max_amount?: number; goal_id?: string | null }
+  ) => request<SavingsChallenge>(`/savings-hub/challenges/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteSavingsChallenge: (id: string) => request<void>(`/savings-hub/challenges/${id}`, { method: 'DELETE' }),
+  confirmSavingsSlot: (
+    challengeId: string,
+    data: { slot_index?: number | null; amount: number; goal_id?: string | null; notes?: string }
+  ) => request<SavingsChallenge>(`/savings-hub/challenges/${challengeId}/confirm-slot`, { method: 'POST', body: JSON.stringify(data) }),
+  listSavingsRecords: () => request<SavingsRecord[]>('/savings-hub/records'),
+  listHabits: () => request<FinancialHabit[]>('/savings-hub/habits'),
+  createHabit: (data: { title: string; frequency: 'daily' | 'weekly' | 'monthly' }) =>
+    request<FinancialHabit>('/savings-hub/habits', { method: 'POST', body: JSON.stringify(data) }),
+  updateHabit: (id: string, data: { title?: string; frequency?: 'daily' | 'weekly' | 'monthly'; status?: 'active' | 'paused' }) =>
+    request<FinancialHabit>(`/savings-hub/habits/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteHabit: (id: string) => request<void>(`/savings-hub/habits/${id}`, { method: 'DELETE' }),
+  logHabit: (id: string, data: { log_date: string; status: 'completed' | 'skipped' }) =>
+    request<FinancialHabit>(`/savings-hub/habits/${id}/log`, { method: 'POST', body: JSON.stringify(data) }),
 };
 
 export function fmtMoney(val: string | number | undefined | null): string {

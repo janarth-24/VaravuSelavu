@@ -138,3 +138,75 @@ export interface Debt {
   notes?: string | null;
   created_at: string;
 }
+
+export type ChallengeType = 'digital_box' | '365_day' | '100_box' | '100_day';
+export type ChallengeMode = 'fixed' | 'flexible' | 'custom';
+export type ChallengeStatus = 'active' | 'paused' | 'completed';
+
+export interface SavingsChallenge {
+  id: string;
+  challenge_type: ChallengeType;
+  title: string;
+  mode: ChallengeMode;
+  status: ChallengeStatus;
+  target_amount: string;
+  saved_amount: string;
+  progress_percent: number;
+  completed_slots: number[];
+  missed_slots: number[];
+  config: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SavingsRecord {
+  id: string;
+  challenge_id?: string | null;
+  challenge_title?: string | null;
+  goal_id?: string | null;
+  goal_name?: string | null;
+  slot_index?: number | null;
+  amount: string;
+  saved_date: string;
+  status: string;
+  notes?: string | null;
+  confirmed_at: string;
+}
+
+export interface FinancialHabit {
+  id: string;
+  title: string;
+  frequency: 'daily' | 'weekly' | 'monthly';
+  status: 'active' | 'paused';
+  is_default: boolean;
+  current_streak: number;
+  longest_streak: number;
+  monthly_completion_percent: number;
+  completed_dates: string[];
+  skipped_dates: string[];
+  created_at: string;
+}
+
+export interface SmartSavingsSummary {
+  period: Period;
+  total_saved: string;
+  period_saved: string;
+  weekly_saved: string;
+  monthly_saved: string;
+  active_challenges: number;
+  completed_challenges: number;
+  total_goals: number;
+  remaining_target: string;
+  current_streak: number;
+  habit_completion_percent: number;
+  achievements: string[];
+  recommendation: {
+    suggested_daily: string;
+    suggested_weekly: string;
+    suggested_monthly: string;
+    monthly_income: string;
+    monthly_expenses: string;
+    available_surplus: string;
+    disclaimer: string;
+  };
+  recent_records: SavingsRecord[];
+}

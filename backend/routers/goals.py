@@ -33,6 +33,7 @@ async def create_goal(
         name=payload.name.strip(),
         target_amount=payload.target_amount,
         current_amount=payload.current_amount,
+        target_date=payload.target_date.replace(tzinfo=None) if payload.target_date else None,
     )
     db.add(goal)
     await db.commit()

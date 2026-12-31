@@ -24,6 +24,9 @@ class User(Base):
     bill_reminders = relationship("BillReminder", back_populates="user", cascade="all, delete-orphan")
     savings_goals = relationship("SavingsGoal", back_populates="user", cascade="all, delete-orphan")
     debts = relationship("Debt", back_populates="user", cascade="all, delete-orphan")
+    savings_challenges = relationship("SavingsChallenge", back_populates="user", cascade="all, delete-orphan")
+    savings_records = relationship("SavingsRecord", back_populates="user", cascade="all, delete-orphan")
+    financial_habits = relationship("FinancialHabit", back_populates="user", cascade="all, delete-orphan")
 
 
 class Category(Base):
@@ -196,3 +199,69 @@ class Debt(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     user = relationship("User", back_populates="debts")
+
+
+class SavingsChallenge(Base):
+    __tablename__ = "savings_challenges"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    challenge_type = Column(String(30), nullable=False)  # digital_box, 365_day, 100_box, 100_day
+    title = Column(String(120), nullable=False)
+    mode = Column(String(20), nullable=False, default="fixed")  # fixed, flexible, custom
+    status = Column(String(20), nullable=False, default="active")  # active, paused, completed
+    target_amount = Column(Numeric(12, 2), nullable=False, default=0)
+    saved_amount = Column(Numeric(12, 2), nullable=False, default=0)
+    config_json = Column(Text, nullable=True)  # JSON: min, max, step, total_slots, custom_amounts, start_date, goal_id
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="savings_challenges")
+    records = relationship("SavingsRecord", back_populates="challenge", cascade="all, delete-orphan")
+
+
+class SavingsRecord(Base):
+    __tablename__ = "savings_records"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    challenge_id = Column(UUID(as_uuid=True), ForeignKey("savings_challenges.id", ondelete="CASCADE"), nullable=True)
+    goal_id = Column(UUID(as_uuid=True), ForeignKey("savings_goals.id", ondelete="SET NULL"), nullable=True)
+    slot_index = Column(Integer, nullable=True)  # 1..365 or 1..100 for duplicate prevention
+    amount = Column(Numeric(12, 2), nullable=False)
+    saved_date = Column(DateTime(timezone=True), nullable=False)
+    status = Column(String(20), nullable=False, default="confirmed")  # confirmed, cancelled
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    confirmed_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="savings_records")
+    challenge = relationship("SavingsChallenge", back_populates="records")
+
+
+class FinancialHabit(Base):
+    __tablename__ = "financial_habits"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title = Column(String(120), nullable=False)
+    frequency = Column(String(20), nullable=False, default="daily")  # daily, weekly, monthly
+    status = Column(String(20), nullable=False, default="active")  # active, paused
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="financial_habits")
+    logs = relationship("HabitLog", back_populates="habit", cascade="all, delete-orphan")
+
+
+class HabitLog(Base):
+    __tablename__ = "habit_logs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    habit_id = Column(UUID(as_uuid=True), ForeignKey("financial_habits.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    log_date = Column(String(10), nullable=False)  # YYYY-MM-DD
+    status = Column(String(20), nullable=False, default="completed")  # completed, skipped
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    habit = relationship("FinancialHabit", back_populates="logs")

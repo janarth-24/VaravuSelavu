@@ -265,6 +265,7 @@ class GoalCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     target_amount: Decimal = Field(..., gt=0)
     current_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
+    target_date: Optional[datetime] = None
 
 
 class GoalContribute(BaseModel):
@@ -278,6 +279,7 @@ class GoalOut(BaseModel):
     name: str
     target_amount: Decimal
     current_amount: Decimal
+    target_date: Optional[datetime] = None
     created_at: datetime
 
 
@@ -331,3 +333,129 @@ class CsvImportRequest(BaseModel):
 class CsvImportOut(BaseModel):
     imported: int
     skipped: int
+
+
+# --- Smart Savings Hub ---
+ChallengeType = Literal["digital_box", "365_day", "100_box", "100_day"]
+ChallengeMode = Literal["fixed", "flexible", "custom"]
+ChallengeStatus = Literal["active", "paused", "completed"]
+
+
+class SavingsChallengeCreate(BaseModel):
+    challenge_type: ChallengeType
+    title: str = Field(..., min_length=1, max_length=120)
+    mode: ChallengeMode = "fixed"
+    target_amount: Optional[Decimal] = Field(default=None, ge=0)
+    min_amount: Optional[Decimal] = Field(default=Decimal("10"), ge=1)
+    max_amount: Optional[Decimal] = Field(default=Decimal("500"), ge=1)
+    step_amount: Optional[Decimal] = Field(default=Decimal("20"), ge=1)
+    total_slots: Optional[int] = Field(default=None, ge=1, le=365)
+    daily_amount: Optional[Decimal] = Field(default=Decimal("50"), ge=1)
+    goal_id: Optional[UUID] = None
+
+
+class SavingsChallengeUpdate(BaseModel):
+    status: Optional[ChallengeStatus] = None
+    target_amount: Optional[Decimal] = Field(default=None, gt=0)
+    daily_amount: Optional[Decimal] = Field(default=None, gt=0)
+    min_amount: Optional[Decimal] = Field(default=None, ge=1)
+    max_amount: Optional[Decimal] = Field(default=None, ge=1)
+    goal_id: Optional[UUID] = None
+
+
+class SavingsChallengeOut(BaseModel):
+    id: UUID
+    challenge_type: str
+    title: str
+    mode: str
+    status: str
+    target_amount: Decimal
+    saved_amount: Decimal
+    progress_percent: float
+    completed_slots: List[int] = []
+    missed_slots: List[int] = []
+    config: dict = {}
+    created_at: datetime
+
+
+class ConfirmSavingsSlotRequest(BaseModel):
+    slot_index: Optional[int] = Field(default=None, ge=1, le=365)
+    amount: Decimal = Field(..., gt=0)
+    goal_id: Optional[UUID] = None
+    saved_date: Optional[datetime] = None
+    notes: Optional[str] = None
+
+
+class SavingsRecordOut(BaseModel):
+    id: UUID
+    challenge_id: Optional[UUID] = None
+    challenge_title: Optional[str] = None
+    goal_id: Optional[UUID] = None
+    goal_name: Optional[str] = None
+    slot_index: Optional[int] = None
+    amount: Decimal
+    saved_date: datetime
+    status: str
+    notes: Optional[str] = None
+    confirmed_at: datetime
+
+
+class FinancialHabitCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    frequency: Literal["daily", "weekly", "monthly"] = "daily"
+
+
+class FinancialHabitUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    frequency: Optional[Literal["daily", "weekly", "monthly"]] = None
+    status: Optional[Literal["active", "paused"]] = None
+
+
+class HabitLogRequest(BaseModel):
+    log_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    status: Literal["completed", "skipped"] = "completed"
+
+
+class FinancialHabitOut(BaseModel):
+    id: UUID
+    title: str
+    frequency: str
+    status: str
+    is_default: bool
+    current_streak: int
+    longest_streak: int
+    monthly_completion_percent: float
+    completed_dates: List[str] = []
+    skipped_dates: List[str] = []
+    created_at: datetime
+
+
+class SmartRecommendationOut(BaseModel):
+    suggested_daily: Decimal
+    suggested_weekly: Decimal
+    suggested_monthly: Decimal
+    monthly_income: Decimal
+    monthly_expenses: Decimal
+    available_surplus: Decimal
+    disclaimer: str
+
+
+class SmartSavingsSummaryOut(BaseModel):
+    period: str
+    total_saved: Decimal
+    period_saved: Decimal
+    weekly_saved: Decimal
+    monthly_saved: Decimal
+    active_challenges: int
+    completed_challenges: int
+    total_goals: int
+    remaining_target: Decimal
+    current_streak: int
+    habit_completion_percent: float
+    achievements: List[str] = []
+    recommendation: SmartRecommendationOut
+    by_challenge: List[dict] = []
+    by_goal: List[dict] = []
+    weekly_series: List[dict] = []
+    monthly_series: List[dict] = []
+    recent_records: List[SavingsRecordOut] = []

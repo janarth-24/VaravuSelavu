@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   LogOut,
   PieChart,
+  PiggyBank,
   Plus,
   RefreshCw,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { API_BASE, api, fmtMoney, getStoredToken, getStoredUser } from './api';
+import { SmartSavingsHub } from './components/SmartSavingsHub';
 import type {
   Account,
   AccountType,
@@ -41,7 +43,7 @@ import type {
   TxType,
 } from './types';
 
-type Page = 'dashboard' | 'transactions' | 'calendar' | 'investments' | 'accounts' | 'budgets';
+type Page = 'dashboard' | 'transactions' | 'calendar' | 'investments' | 'savings_hub' | 'accounts' | 'budgets';
 const PERIOD_LABELS: Record<Period, string> = {
   day: 'Today (Day)',
   week: 'This Week',
@@ -238,6 +240,9 @@ export default function App() {
           </button>
           <button className={`nav-btn ${page === 'investments' ? 'active' : ''}`} onClick={() => setPage('investments')}>
             <TrendingUp size={18} /> Investments
+          </button>
+          <button className={`nav-btn ${page === 'savings_hub' ? 'active' : ''}`} onClick={() => setPage('savings_hub')}>
+            <PiggyBank size={18} /> Smart Savings Hub
           </button>
           <button className={`nav-btn ${page === 'accounts' ? 'active' : ''}`} onClick={() => setPage('accounts')}>
             <Wallet size={18} /> Accounts &amp; Debts
@@ -684,6 +689,10 @@ export default function App() {
 
         {page === 'calendar' && (
           <FinancialCalendarPage transactions={transactions} bills={bills} investments={investments} sipMap={sipMap} />
+        )}
+
+        {page === 'savings_hub' && (
+          <SmartSavingsHub goals={goals} hideBalances={hideBalances} onGoalsChanged={loadAll} />
         )}
 
         {page === 'investments' && (

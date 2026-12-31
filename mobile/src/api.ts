@@ -8,12 +8,19 @@ import type {
   BillReminder,
   Budget,
   Category,
+  ChallengeMode,
+  ChallengeStatus,
+  ChallengeType,
   DashboardSummary,
   Debt,
+  FinancialHabit,
   Investment,
   InvestmentAction,
   Period,
+  SavingsChallenge,
   SavingsGoal,
+  SavingsRecord,
+  SmartSavingsSummary,
   TimelineBucket,
   Transaction,
   TxType,
@@ -28,7 +35,113 @@ const AUTO_INCOME_KEY = 'vs_auto_income_v1';
 const AUTO_BILLS_KEY = 'vs_auto_bills_v1';
 const AUTO_SIPS_KEY = 'vs_auto_sips_v1';
 const CAT_RULES_KEY = 'vs_cat_rules_v1';
+const SAVINGS_HUB_KEY = 'vs_savings_hub_v1';
 const DEFAULT_CLOUD_URL = 'https://money-tracker-api-ir5s.onrender.com';
+
+interface StoredChallenge {
+  id: string;
+  user_id: string;
+  challenge_type: ChallengeType;
+  title: string;
+  mode: ChallengeMode;
+  status: ChallengeStatus;
+  target_amount: number;
+  saved_amount: number;
+  config: Record<string, unknown>;
+  created_at: string;
+}
+
+interface StoredSavingsRecord {
+  id: string;
+  user_id: string;
+  challenge_id?: string | null;
+  goal_id?: string | null;
+  slot_index?: number | null;
+  amount: number;
+  saved_date: string;
+  status: 'confirmed' | 'cancelled';
+  notes?: string | null;
+  confirmed_at: string;
+}
+
+interface StoredHabit {
+  id: string;
+  user_id: string;
+  title: string;
+  frequency: 'daily' | 'weekly' | 'monthly';
+  status: 'active' | 'paused';
+  is_default: boolean;
+  logs: { log_date: string; status: 'completed' | 'skipped' }[];
+  created_at: string;
+}
+
+interface SavingsHubDB {
+  challenges: StoredChallenge[];
+  records: StoredSavingsRecord[];
+  habits: StoredHabit[];
+}
+
+const DEFAULT_HABITS: [string, 'daily' | 'weekly' | 'monthly'][] = [
+  ['Record daily expenses', 'daily'],
+  ['Save a fixed amount every day', 'daily'],
+  ['Avoid unnecessary purchases', 'daily'],
+  ['Stay within the daily budget', 'daily'],
+  ['Review weekly expenses', 'weekly'],
+  ['Review monthly savings', 'monthly'],
+  ['Avoid impulse purchases', 'daily'],
+];
+
+async function loadHubDB(userId: string): Promise<SavingsHubDB> {
+  try {
+    const raw = await AsyncStorage.getItem(SAVINGS_HUB_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavingsHubDB>;
+      const db: SavingsHubDB = {
+        challenges: parsed.challenges || [],
+        records: parsed.records || [],
+        habits: parsed.habits || [],
+      };
+      if (!db.habits.some((h) => h.user_id === userId)) {
+        for (const [title, frequency] of DEFAULT_HABITS) {
+          db.habits.push({
+            id: uid(),
+            user_id: userId,
+            title,
+            frequency,
+            status: 'active',
+            is_default: true,
+            logs: [],
+            created_at: new Date().toISOString(),
+          });
+        }
+        await AsyncStorage.setItem(SAVINGS_HUB_KEY, JSON.stringify(db));
+      }
+      return db;
+    }
+  } catch {
+    // ignore
+  }
+  const fresh: SavingsHubDB = {
+    challenges: [],
+    records: [],
+    habits: DEFAULT_HABITS.map(([title, frequency]) => ({
+      id: uid(),
+      user_id: userId,
+      title,
+      frequency,
+      status: 'active',
+      is_default: true,
+      logs: [],
+      created_at: new Date().toISOString(),
+    })),
+  };
+  await AsyncStorage.setItem(SAVINGS_HUB_KEY, JSON.stringify(fresh));
+  return fresh;
+}
+
+async function saveHubDB(hub: SavingsHubDB): Promise<void> {
+  await AsyncStorage.setItem(SAVINGS_HUB_KEY, JSON.stringify(hub));
+}
 
 export interface AutoIncomeRule {
   id: string;
@@ -1597,6 +1710,322 @@ export const api = {
 
   disconnectCloudSync: async (): Promise<void> => {
     await AsyncStorage.removeItem(CLOUD_CFG_KEY);
+  },
+
+  // --- Smart Savings Hub (Offline-First) ---
+  getSavingsSummary: async (period: Period = 'month'): Promise<SmartSavingsSummary> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const db = await loadDB();
+    const now = new Date();
+    const startDt = periodStartDate(now, period);
+    const weekStart = periodStartDate(now, 'week');
+    const monthStart = periodStartDate(now, 'month');
+
+    const recs = hub.records
+      .filter((r) => r.user_id === userId && r.status === 'confirmed')
+      .sort((a, b) => new Date(b.saved_date).getTime() - new Date(a.saved_date).getTime());
+    const chs = hub.challenges.filter((c) => c.user_id === userId);
+    const goals = db.goals.filter((g) => g.user_id === userId);
+    const habits = await api.listHabits();
+
+    const totalSaved = recs.reduce((s, r) => s + r.amount, 0);
+    const periodSaved = recs.filter((r) => new Date(r.saved_date) >= startDt).reduce((s, r) => s + r.amount, 0);
+    const weeklySaved = recs.filter((r) => new Date(r.saved_date) >= weekStart).reduce((s, r) => s + r.amount, 0);
+    const monthlySaved = recs.filter((r) => new Date(r.saved_date) >= monthStart).reduce((s, r) => s + r.amount, 0);
+    const remainingTarget = chs
+      .filter((c) => c.status !== 'completed')
+      .reduce((s, c) => s + Math.max(0, c.target_amount - c.saved_amount), 0);
+
+    const recDates = new Set(recs.map((r) => r.saved_date.slice(0, 10)));
+    let streak = 0;
+    for (let i = 0; i < 366; i++) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      const dStr = d.toISOString().slice(0, 10);
+      if (recDates.has(dStr)) streak++;
+      else if (i === 0) continue;
+      else break;
+    }
+
+    const avgHabitPct = habits.length > 0 ? Math.round((habits.reduce((s, h) => s + h.monthly_completion_percent, 0) / habits.length) * 10) / 10 : 0;
+    const monthTxs = db.transactions.filter((t) => t.user_id === userId && new Date(t.tx_date) >= monthStart);
+    const mInc = monthTxs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const mExp = monthTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const surplus = Math.max(0, mInc - mExp);
+    const recMonthly = surplus > 0 ? surplus * 0.3 : 1500;
+    const achievements: string[] = [];
+    if (totalSaved >= 1000) achievements.push('First ₹1,000 Saved');
+    if (totalSaved >= 10000) achievements.push('₹10,000 Milestone');
+    if (streak >= 7) achievements.push('7-Day Streak');
+    if (chs.some((c) => c.status === 'completed')) achievements.push('Challenge Finisher');
+
+    const chMap = Object.fromEntries(chs.map((c) => [c.id, c.title]));
+    const gMap = Object.fromEntries(goals.map((g) => [g.id, g.name]));
+
+    return {
+      period,
+      total_saved: totalSaved.toFixed(2),
+      period_saved: periodSaved.toFixed(2),
+      weekly_saved: weeklySaved.toFixed(2),
+      monthly_saved: monthlySaved.toFixed(2),
+      active_challenges: chs.filter((c) => c.status === 'active').length,
+      completed_challenges: chs.filter((c) => c.status === 'completed').length,
+      total_goals: goals.length,
+      remaining_target: remainingTarget.toFixed(2),
+      current_streak: streak,
+      habit_completion_percent: avgHabitPct,
+      achievements,
+      recommendation: {
+        suggested_daily: (recMonthly / 30).toFixed(2),
+        suggested_weekly: (recMonthly / 4).toFixed(2),
+        suggested_monthly: recMonthly.toFixed(2),
+        monthly_income: mInc.toFixed(2),
+        monthly_expenses: mExp.toFixed(2),
+        available_surplus: surplus.toFixed(2),
+        disclaimer: 'Estimates based on your logged monthly income and expenses, not guaranteed financial advice.',
+      },
+      recent_records: recs.slice(0, 25).map((r) => ({
+        id: r.id,
+        challenge_id: r.challenge_id ?? null,
+        challenge_title: r.challenge_id ? chMap[r.challenge_id] || null : null,
+        goal_id: r.goal_id ?? null,
+        goal_name: r.goal_id ? gMap[r.goal_id] || null : null,
+        slot_index: r.slot_index ?? null,
+        amount: r.amount.toFixed(2),
+        saved_date: r.saved_date,
+        status: r.status,
+        notes: r.notes ?? null,
+        confirmed_at: r.confirmed_at,
+      })),
+    };
+  },
+
+  listSavingsChallenges: async (): Promise<SavingsChallenge[]> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    return hub.challenges
+      .filter((c) => c.user_id === userId)
+      .map((c) => {
+        const done = hub.records
+          .filter((r) => r.challenge_id === c.id && r.status === 'confirmed' && r.slot_index != null)
+          .map((r) => r.slot_index as number);
+        const totalSlots = Number(c.config?.total_slots || (c.challenge_type === '365_day' ? 365 : 100));
+        const pct = c.target_amount > 0 ? Math.min(100, Math.round((c.saved_amount / c.target_amount) * 10000) / 100) : 0;
+        let missed: number[] = [];
+        const startStr = typeof c.config?.start_date === 'string' ? c.config.start_date : null;
+        if ((c.challenge_type === '365_day' || c.challenge_type === '100_day') && startStr) {
+          const elapsed = Math.min(totalSlots, Math.max(1, Math.floor((Date.now() - new Date(startStr).getTime()) / 86400000) + 1));
+          const doneSet = new Set(done);
+          for (let d = 1; d < elapsed; d++) if (!doneSet.has(d)) missed.push(d);
+        }
+        return {
+          id: c.id,
+          challenge_type: c.challenge_type,
+          title: c.title,
+          mode: c.mode,
+          status: c.status,
+          target_amount: c.target_amount.toFixed(2),
+          saved_amount: c.saved_amount.toFixed(2),
+          progress_percent: pct,
+          completed_slots: done.sort((a, b) => a - b),
+          missed_slots: missed.slice(0, 60),
+          config: c.config,
+          created_at: c.created_at,
+        };
+      });
+  },
+
+  createSavingsChallenge: async (data: {
+    challenge_type: ChallengeType;
+    title: string;
+    mode?: ChallengeMode;
+    target_amount?: number;
+    min_amount?: number;
+    max_amount?: number;
+    step_amount?: number;
+    total_slots?: number;
+    daily_amount?: number;
+  }): Promise<SavingsChallenge> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const mode = data.mode || 'fixed';
+    const totalSlots = data.total_slots || (data.challenge_type === '365_day' ? 365 : data.challenge_type === 'digital_box' ? 30 : 100);
+    let target = 0;
+    const cfg: Record<string, unknown> = { start_date: new Date().toISOString().slice(0, 10), total_slots: totalSlots };
+    if (data.challenge_type === '365_day') {
+      target = mode === 'custom' && data.target_amount ? data.target_amount : (totalSlots * (totalSlots + 1)) / 2;
+      cfg.daily_amount = data.daily_amount || 50;
+    } else if (data.challenge_type === '100_box') {
+      const step = data.step_amount || 20;
+      cfg.step_amount = step;
+      target = mode === 'custom' && data.target_amount ? data.target_amount : (step * totalSlots * (totalSlots + 1)) / 2;
+    } else if (data.challenge_type === '100_day') {
+      const daily = data.daily_amount || 50;
+      cfg.daily_amount = daily;
+      target = mode === 'custom' && data.target_amount ? data.target_amount : daily * totalSlots;
+    } else {
+      cfg.min_amount = data.min_amount || 10;
+      cfg.max_amount = data.max_amount || 500;
+      target = data.target_amount || 5000;
+    }
+    const ch: StoredChallenge = {
+      id: uid(),
+      user_id: userId,
+      challenge_type: data.challenge_type,
+      title: data.title.trim(),
+      mode,
+      status: 'active',
+      target_amount: target,
+      saved_amount: 0,
+      config: cfg,
+      created_at: new Date().toISOString(),
+    };
+    hub.challenges.push(ch);
+    await saveHubDB(hub);
+    const list = await api.listSavingsChallenges();
+    return list.find((x) => x.id === ch.id)!;
+  },
+
+  updateSavingsChallenge: async (id: string, data: { status?: ChallengeStatus }): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const ch = hub.challenges.find((c) => c.id === id && c.user_id === userId);
+    if (!ch) throw new Error('Challenge not found');
+    if (data.status) ch.status = data.status;
+    await saveHubDB(hub);
+  },
+
+  deleteSavingsChallenge: async (id: string): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    hub.challenges = hub.challenges.filter((c) => !(c.id === id && c.user_id === userId));
+    hub.records = hub.records.filter((r) => r.challenge_id !== id);
+    await saveHubDB(hub);
+  },
+
+  confirmSavingsSlot: async (
+    challengeId: string,
+    data: { slot_index?: number | null; amount: number; goal_id?: string | null; notes?: string }
+  ): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const ch = hub.challenges.find((c) => c.id === challengeId && c.user_id === userId);
+    if (!ch) throw new Error('Challenge not found');
+    if (ch.status === 'paused') throw new Error('Challenge is paused. Resume it first.');
+    if (
+      data.slot_index != null &&
+      hub.records.some((r) => r.challenge_id === challengeId && r.status === 'confirmed' && r.slot_index === data.slot_index)
+    ) {
+      throw new Error(`Slot #${data.slot_index} is already completed`);
+    }
+    const nowIso = new Date().toISOString();
+    hub.records.push({
+      id: uid(),
+      user_id: userId,
+      challenge_id: challengeId,
+      goal_id: data.goal_id ?? null,
+      slot_index: data.slot_index ?? null,
+      amount: data.amount,
+      saved_date: nowIso,
+      status: 'confirmed',
+      notes: data.notes || `${ch.title} confirmed`,
+      confirmed_at: nowIso,
+    });
+    ch.saved_amount += data.amount;
+    if (ch.saved_amount >= ch.target_amount && ch.target_amount > 0) ch.status = 'completed';
+    await saveHubDB(hub);
+
+    // Optional Goal association (NEVER modifies actual PaymentMethod bank balance)
+    if (data.goal_id) {
+      const db = await loadDB();
+      const goal = db.goals.find((g) => g.id === data.goal_id && g.user_id === userId);
+      if (goal) {
+        goal.current_amount += data.amount;
+        await saveDB(db);
+      }
+    }
+  },
+
+  listHabits: async (): Promise<FinancialHabit[]> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const today = new Date();
+    const monthPrefix = today.toISOString().slice(0, 7);
+    const daysElapsed = Math.max(1, today.getDate());
+    return hub.habits
+      .filter((h) => h.user_id === userId)
+      .map((h) => {
+        const completed = Array.from(new Set(h.logs.filter((l) => l.status === 'completed').map((l) => l.log_date))).sort();
+        const skipped = Array.from(new Set(h.logs.filter((l) => l.status === 'skipped').map((l) => l.log_date))).sort();
+        const compSet = new Set(completed);
+        const skipSet = new Set(skipped);
+        let cur = 0;
+        for (let i = 0; i < 366; i++) {
+          const d = new Date(today);
+          d.setDate(d.getDate() - i);
+          const s = d.toISOString().slice(0, 10);
+          if (compSet.has(s)) cur++;
+          else if (skipSet.has(s) || i === 0) continue;
+          else break;
+        }
+        const mDone = completed.filter((d) => d.startsWith(monthPrefix)).length;
+        return {
+          id: h.id,
+          title: h.title,
+          frequency: h.frequency,
+          status: h.status,
+          is_default: h.is_default,
+          current_streak: cur,
+          longest_streak: Math.max(cur, completed.length > 0 ? cur : 0),
+          monthly_completion_percent: Math.min(100, Math.round((mDone / daysElapsed) * 1000) / 10),
+          completed_dates: completed,
+          skipped_dates: skipped,
+          created_at: h.created_at,
+        };
+      });
+  },
+
+  createHabit: async (data: { title: string; frequency: 'daily' | 'weekly' | 'monthly' }): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    hub.habits.push({
+      id: uid(),
+      user_id: userId,
+      title: data.title.trim(),
+      frequency: data.frequency,
+      status: 'active',
+      is_default: false,
+      logs: [],
+      created_at: new Date().toISOString(),
+    });
+    await saveHubDB(hub);
+  },
+
+  updateHabit: async (id: string, data: { status?: 'active' | 'paused' }): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const h = hub.habits.find((x) => x.id === id && x.user_id === userId);
+    if (h && data.status) h.status = data.status;
+    await saveHubDB(hub);
+  },
+
+  deleteHabit: async (id: string): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    hub.habits = hub.habits.filter((x) => !(x.id === id && x.user_id === userId));
+    await saveHubDB(hub);
+  },
+
+  logHabit: async (id: string, data: { log_date: string; status: 'completed' | 'skipped' }): Promise<void> => {
+    const userId = requireUserId();
+    const hub = await loadHubDB(userId);
+    const h = hub.habits.find((x) => x.id === id && x.user_id === userId);
+    if (!h) return;
+    const ex = h.logs.find((l) => l.log_date === data.log_date);
+    if (ex) ex.status = data.status;
+    else h.logs.push({ log_date: data.log_date, status: data.status });
+    await saveHubDB(hub);
   },
 
   connectCloudAndSync: async (opts: {

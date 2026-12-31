@@ -20,6 +20,7 @@ import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { api, AutoIncomeRule, CloudSyncConfig, fmtMoney, restoreSession } from './src/api';
+import { MobileSmartSavingsHub } from './src/SmartSavingsHub';
 import type {
   Account,
   AccountType,
@@ -46,7 +47,7 @@ Notifications.setNotificationHandler({
   }),
 });
 
-type Tab = 'dashboard' | 'transactions' | 'investments' | 'accounts';
+type Tab = 'dashboard' | 'transactions' | 'investments' | 'savings' | 'accounts';
 
 const ASSET_TYPES: AssetType[] = ['stock', 'mutual_fund', 'sip', 'etf', 'crypto', 'fd', 'gold', 'real_estate', 'other'];
 
@@ -1348,12 +1349,19 @@ export default function App() {
           </ScrollView>
         )}
 
+        {tab === 'savings' && (
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+            <MobileSmartSavingsHub goals={goals} hideBalances={hideBalances} onGoalsChanged={loadAll} />
+          </ScrollView>
+        )}
+
         <View style={styles.tabBar}>
           {(
             [
               ['dashboard', t('Home', 'முகப்பு')],
               ['transactions', t('Cashflow', 'வரவு செலவு')],
               ['investments', t('Invest', 'முதலீடு')],
+              ['savings', t('Savings', 'சேமிப்பு')],
               ['accounts', t('Accounts', 'கணக்குகள்')],
             ] as const
           ).map(([key, label]) => (
