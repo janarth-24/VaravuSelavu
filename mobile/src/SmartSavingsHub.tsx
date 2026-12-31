@@ -391,6 +391,6 @@ const s = StyleSheet.create({
   primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   secondaryBtn: { backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#293548', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
   secondaryBtnText: { color: '#F8FAFC', fontWeight: '600', fontSize: 13 },
-  slotBox: { width: '23%', paddingVertical: 8, borderRadius: 8, alignItems: 'center', backgroundColor: '#090D16', borderWidth: 1, borderColor: '#293548' },
+  slotBox: { flexBasis: '22%', flexGrow: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center', backgroundColor: '#090D16', borderWidth: 1, borderColor: '#293548' },
   input: { backgroundColor: '#090D16', borderWidth: 1, borderColor: '#293548', borderRadius: 10, padding: 10, color: '#F8FAFC', fontSize: 14 },
 });

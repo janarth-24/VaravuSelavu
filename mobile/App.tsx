@@ -365,18 +365,20 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
         <StatusBar style="light" />
 
         <View style={styles.header}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, marginRight: 8 }}>
             <Image
               source={require('./assets/icon.png')}
-              style={{ width: 38, height: 38, borderRadius: 10 }}
+              style={{ width: 36, height: 36, borderRadius: 10 }}
             />
-            <View>
-              <Text style={styles.headerTitle}>VaravuSelavu</Text>
-              <Text style={styles.headerSub}>வரவு செலவு · Hi, {user.full_name || user.email}</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.headerTitle} numberOfLines={1}>VaravuSelavu</Text>
+              <Text style={styles.headerSub} numberOfLines={1} ellipsizeMode="tail">
+                வரவு செலவு · Hi, {user.full_name || user.email}
+              </Text>
             </View>
           </View>
           <View style={styles.actionRow}>
@@ -1430,7 +1432,7 @@ export default function App() {
               style={[styles.tabItem, tab === key && styles.tabItemActive]}
               onPress={() => setTab(key)}
             >
-              <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+              <Text style={[styles.tabText, tab === key && styles.tabTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>
             </Pressable>
           ))}
         </View>
