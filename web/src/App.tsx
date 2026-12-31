@@ -140,7 +140,14 @@ export default function App() {
   const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
   const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
   const [billRepeatMap, setBillRepeatMap] = useState<Record<string, WebBillRepeatMeta>>(() => getWebBillRepeatMap());
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(() => localStorage.getItem('vs_seen_guide_v1') !== '1');
+  const [toast, setToast] = useState<string | null>(null);
+  const [defaultTxType, setDefaultTxType] = useState<TxType>('expense');
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
+  }
 
   const now = new Date();
   const [budgetMonth] = useState(now.getMonth() + 1);
@@ -326,6 +333,39 @@ export default function App() {
 
             {dashboard && (
               <>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setDefaultTxType('expense');
+                      setShowTxModal(true);
+                    }}
+                  >
+                    + Quick Expense
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setDefaultTxType('income');
+                      setShowTxModal(true);
+                    }}
+                  >
+                    + Quick Income
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setDefaultTxType('transfer');
+                      setShowTxModal(true);
+                    }}
+                  >
+                    ⇄ Transfer
+                  </button>
+                  <button className="btn btn-primary btn-sm" onClick={() => setPage('savings_hub')}>
+                    <PiggyBank size={14} /> Open Smart Savings Hub
+                  </button>
+                </div>
+
                 <SmartQuickEntryBar
                   value={quickText}
                   onChange={setQuickText}
@@ -352,6 +392,7 @@ export default function App() {
                       });
                       setQuickText('');
                       await loadAll();
+                      showToast(`Saved ${fmtMoney(amt)} (${parsed.type})`);
                     } catch (e: unknown) {
                       setError(e instanceof Error ? e.message : 'Quick entry failed');
                     } finally {
@@ -1331,10 +1372,12 @@ export default function App() {
         <TransactionModal
           accounts={accounts}
           categories={categories}
+          defaultType={defaultTxType}
           onClose={() => setShowTxModal(false)}
           onSaved={async () => {
             setShowTxModal(false);
             await loadAll();
+            showToast('Transaction saved');
           }}
         />
       )}
@@ -1401,7 +1444,34 @@ export default function App() {
         />
       )}
 
-      {showGuideModal && <AppGuideModal onClose={() => setShowGuideModal(false)} />}
+      {showGuideModal && (
+        <AppGuideModal
+          onClose={() => {
+            localStorage.setItem('vs_seen_guide_v1', '1');
+            setShowGuideModal(false);
+          }}
+        />
+      )}
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            right: 24,
+            background: '#10D99B',
+            color: '#070B14',
+            padding: '10px 18px',
+            borderRadius: 999,
+            fontWeight: 700,
+            fontSize: '0.88rem',
+            zIndex: 80,
+            boxShadow: '0 10px 28px rgba(16, 217, 155, 0.35)',
+          }}
+        >
+          ✓ {toast}
+        </div>
+      )}
 
       {!dismissedSipPrompt && investments.some((i) => isWebSipDue(i, sipMap[i.id])) && (
         <WebSipDueModal
@@ -1781,15 +1851,17 @@ function TransactionTable({
 function TransactionModal({
   accounts,
   categories,
+  defaultType = 'expense',
   onClose,
   onSaved,
 }: {
   accounts: Account[];
   categories: Category[];
+  defaultType?: TxType;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [type, setType] = useState<TxType>('expense');
+  const [type, setType] = useState<TxType>(defaultType);
   const [amount, setAmount] = useState('');
   const [accountId, setAccountId] = useState(accounts[0]?.id || '');
   const [toAccountId, setToAccountId] = useState(accounts[1]?.id || accounts[0]?.id || '');
@@ -2815,7 +2887,7 @@ function FinancialCalendarPage({
         <div>
           <h2 className="page-title">Financial Calendar</h2>
           <p className="page-subtitle">
-            {now.toLocaleString('en-IN', { month: 'long', year: 'numeric' })} · Daily cashflow, bills &amp; SIP dates
+            {now.toLocaleString('en-IN', { month: 'long', year: 'numeric' })} · See your daily income (+), spending (-), and upcoming Bills/SIPs by date. Tap any day to inspect details.
           </p>
         </div>
       </div>
@@ -3123,6 +3195,9 @@ function AppGuideModal({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
+        <button className="btn btn-primary" style={{ width: '100%', marginTop: 16 }} onClick={onClose}>
+          Got It, Let&apos;s Start
+        </button>
       </div>
     </div>
   );

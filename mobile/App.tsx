@@ -88,6 +88,13 @@ export default function App() {
   const [autoLogs, setAutoLogs] = useState<string[]>([]);
   const [showAutoIncomeModal, setShowAutoIncomeModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [defaultTxType, setDefaultTxType] = useState<TxType>('expense');
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
+  }
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
   const [period, setPeriod] = useState<Period>('month');
@@ -172,6 +179,9 @@ export default function App() {
         setAppPin(p);
         setPinLocked(true);
       }
+    });
+    AsyncStorage.getItem('vs_seen_guide_v1').then((seen) => {
+      if (seen !== '1') setShowGuideModal(true);
     });
   }, []);
 
@@ -413,6 +423,39 @@ export default function App() {
                   ))}
                 </View>
 
+                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setDefaultTxType('expense');
+                      setShowTxModal(true);
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>+ Expense</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setDefaultTxType('income');
+                      setShowTxModal(true);
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>+ Income</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setDefaultTxType('transfer');
+                      setShowTxModal(true);
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>⇄ Transfer</Text>
+                  </Pressable>
+                  <Pressable style={styles.primaryBtn} onPress={() => setTab('savings')}>
+                    <Text style={styles.primaryBtnText}>Savings Hub</Text>
+                  </Pressable>
+                </View>
+
                 <View style={styles.card}>
                   <Text style={styles.label}>{t('Smart Quick Add', 'விரைவு பதிவு')}</Text>
                   <View style={[styles.actionRow, { marginTop: 8 }]}>
@@ -445,6 +488,7 @@ export default function App() {
                           });
                           setQuickText('');
                           await loadAll();
+                          showToast(`Saved ${fmtMoney(p.amount)}`);
                         } finally {
                           setQuickBusy(false);
                         }
@@ -1383,11 +1427,13 @@ export default function App() {
           visible={showTxModal}
           accounts={accounts}
           categories={categories}
+          defaultType={defaultTxType}
           onCategoryCreated={(cat) => setCategories((prev) => [...prev, cat])}
           onClose={() => setShowTxModal(false)}
           onSaved={async () => {
             setShowTxModal(false);
             await loadAll();
+            showToast('Transaction saved');
           }}
         />
 
@@ -1589,7 +1635,30 @@ export default function App() {
           />
         )}
 
-        {showGuideModal && <MobileGuideModal onClose={() => setShowGuideModal(false)} />}
+        {showGuideModal && (
+          <MobileGuideModal
+            onClose={() => {
+              AsyncStorage.setItem('vs_seen_guide_v1', '1');
+              setShowGuideModal(false);
+            }}
+          />
+        )}
+
+        {toast && (
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 84,
+              alignSelf: 'center',
+              backgroundColor: '#10D99B',
+              paddingHorizontal: 18,
+              paddingVertical: 10,
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ color: '#070B14', fontWeight: '800', fontSize: 13 }}>✓ {toast}</Text>
+          </View>
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -2567,6 +2636,7 @@ function AddTransactionModal({
   visible,
   accounts,
   categories,
+  defaultType = 'expense',
   onCategoryCreated,
   onClose,
   onSaved,
@@ -2574,11 +2644,15 @@ function AddTransactionModal({
   visible: boolean;
   accounts: Account[];
   categories: Category[];
+  defaultType?: TxType;
   onCategoryCreated: (cat: Category) => void;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [type, setType] = useState<TxType>('expense');
+  const [type, setType] = useState<TxType>(defaultType);
+  useEffect(() => {
+    setType(defaultType);
+  }, [defaultType, visible]);
   const [amount, setAmount] = useState('');
   const [accountId, setAccountId] = useState('');
   const [toAccountId, setToAccountId] = useState('');
