@@ -13,8 +13,15 @@ if DATABASE_URL.startswith("postgres://"):
 elif DATABASE_URL.startswith("postgresql://") and "+asyncpg" not in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
 
-# Create the async engine
-engine = create_async_engine(DATABASE_URL, echo=True)
+# Create the async engine with production connection pooling
+engine = create_async_engine(
+    DATABASE_URL,
+    echo=os.environ.get("SQL_ECHO") == "1",
+    pool_size=20,
+    max_overflow=30,
+    pool_pre_ping=True,
+    pool_recycle=1800,
+)
 
 # Create an async session factory
 async_session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)

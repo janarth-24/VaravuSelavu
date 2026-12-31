@@ -90,6 +90,7 @@ export default function App() {
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [defaultTxType, setDefaultTxType] = useState<TxType>('expense');
+  const [txVisibleCount, setTxVisibleCount] = useState(50);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -731,7 +732,7 @@ export default function App() {
                     <Text style={styles.muted}>No matching transactions.</Text>
                   </View>
                 ) : (
-                  filteredTxs.map((tx) => (
+                  filteredTxs.slice(0, txVisibleCount).map((tx) => (
                     <TxRow
                       key={tx.id}
                       tx={tx}
@@ -744,12 +745,23 @@ export default function App() {
                             onPress: async () => {
                               await api.deleteTransaction(tx.id);
                               await loadAll();
+                              showToast('Transaction deleted');
                             },
                           },
                         ])
                       }
                     />
                   ))
+                )}
+                {filteredTxs.length > txVisibleCount && (
+                  <Pressable
+                    style={[styles.secondaryBtn, { alignItems: 'center' }]}
+                    onPress={() => setTxVisibleCount((c) => c + 50)}
+                  >
+                    <Text style={styles.secondaryBtnText}>
+                      Load More ({filteredTxs.length - txVisibleCount} remaining)
+                    </Text>
+                  </Pressable>
                 )}
               </>
             )}

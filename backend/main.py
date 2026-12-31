@@ -23,6 +23,10 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("ALTER TABLE investments ADD COLUMN IF NOT EXISTS interest_rate NUMERIC(6,2)"))
             await conn.execute(text("ALTER TABLE investments ADD COLUMN IF NOT EXISTS maturity_date TIMESTAMP"))
             await conn.execute(text("ALTER TABLE savings_goals ADD COLUMN IF NOT EXISTS target_date TIMESTAMP"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tx_user_date ON transactions (user_id, tx_date)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tx_user_type ON transactions (user_id, type)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_budget_user_ym ON budgets (user_id, year, month)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_savings_rec_user_date ON savings_records (user_id, saved_date)"))
         async with async_session_maker() as session:
             await ensure_seed_data(session)
         logger.info("Successfully connected to the database and verified seed data")

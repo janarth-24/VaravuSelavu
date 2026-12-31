@@ -143,6 +143,7 @@ export default function App() {
   const [showGuideModal, setShowGuideModal] = useState(() => localStorage.getItem('vs_seen_guide_v1') !== '1');
   const [toast, setToast] = useState<string | null>(null);
   const [defaultTxType, setDefaultTxType] = useState<TxType>('expense');
+  const [txVisibleCount, setTxVisibleCount] = useState(50);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -727,12 +728,20 @@ export default function App() {
 
             <div className="card">
               <TransactionTable
-                transactions={filteredTransactions}
+                transactions={filteredTransactions.slice(0, txVisibleCount)}
                 onDelete={async (id) => {
                   await api.deleteTransaction(id);
                   await loadAll();
+                  showToast('Transaction deleted');
                 }}
               />
+              {filteredTransactions.length > txVisibleCount && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+                  <button className="btn btn-secondary btn-sm" onClick={() => setTxVisibleCount((c) => c + 50)}>
+                    Load More ({filteredTransactions.length - txVisibleCount} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           </>
         )}

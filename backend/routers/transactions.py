@@ -47,6 +47,7 @@ async def list_transactions(
     search: Optional[str] = Query(None),
     account_id: Optional[UUID] = None,
     limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -60,7 +61,7 @@ async def list_transactions(
         end_date=end_date,
         search=search,
         account_id=account_id,
-    ).limit(limit)
+    ).offset(offset).limit(limit)
     result = await db.execute(stmt)
     return [serialize_tx(tx) for tx in result.scalars().all()]
 

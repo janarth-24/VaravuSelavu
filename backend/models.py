@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Numeric, Integer, Text
+from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Numeric, Integer, Text, Index
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from database import Base
@@ -71,6 +71,10 @@ class PaymentMethod(Base):
 
 class Transaction(Base):
     __tablename__ = "transactions"
+    __table_args__ = (
+        Index("ix_tx_user_date", "user_id", "tx_date"),
+        Index("ix_tx_user_type", "user_id", "type"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
@@ -99,6 +103,7 @@ class Transaction(Base):
 
 class Budget(Base):
     __tablename__ = "budgets"
+    __table_args__ = (Index("ix_budget_user_ym", "user_id", "year", "month"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
@@ -222,6 +227,7 @@ class SavingsChallenge(Base):
 
 class SavingsRecord(Base):
     __tablename__ = "savings_records"
+    __table_args__ = (Index("ix_savings_rec_user_date", "user_id", "saved_date"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -256,6 +262,7 @@ class FinancialHabit(Base):
 
 class HabitLog(Base):
     __tablename__ = "habit_logs"
+    __table_args__ = (Index("ix_habit_log_habit_date", "habit_id", "log_date"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     habit_id = Column(UUID(as_uuid=True), ForeignKey("financial_habits.id", ondelete="CASCADE"), nullable=False)
