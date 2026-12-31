@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from auth import get_current_user
 from cache import cache_get, cache_set
 from database import get_db
-from models import Investment, PaymentMethod, Transaction, User
+from models import Category, Investment, PaymentMethod, Transaction, User
 from routers.transactions import serialize_tx
 from schemas import AssetAllocation, CategoryBreakdown, DashboardSummary, TimelineBucket
 
@@ -27,6 +27,19 @@ def period_start(now: datetime, period: str) -> datetime:
         return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
     # default 'month'
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def period_end(start_dt: datetime, period: str) -> datetime:
+    if period == "day":
+        return start_dt + timedelta(days=1)
+    if period == "week":
+        return start_dt + timedelta(days=7)
+    if period == "year":
+        return start_dt.replace(year=start_dt.year + 1)
+    # default 'month'
+    if start_dt.month == 12:
+        return start_dt.replace(year=start_dt.year + 1, month=1)
+    return start_dt.replace(month=start_dt.month + 1)
 
 
 def bucket_key_and_label(dt: datetime, period: str) -> tuple[str, str]:
@@ -59,6 +72,7 @@ async def get_dashboard(
         now = now.replace(year=year, month=month, day=1)
 
     start_dt = period_start(now, period)
+    end_dt = period_end(start_dt, period)
 
     # 1. Accounts total balance
     acc_res = await db.execute(select(PaymentMethod).where(PaymentMethod.user_id == user.id))
@@ -94,18 +108,20 @@ async def get_dashboard(
         for atype, val in sorted(alloc_map.items(), key=lambda item: item[1], reverse=True)
     ]
 
-    # 3. Load all user transactions for period summary + timeline grouping
+    # 3. Load lightweight transaction columns for period summary + timeline grouping
     all_tx_res = await db.execute(
-        select(Transaction)
-        .options(
-            selectinload(Transaction.category),
-            selectinload(Transaction.payment_method),
-            selectinload(Transaction.to_payment_method),
+        select(
+            Transaction.amount,
+            Transaction.type,
+            Transaction.tx_date,
+            Transaction.category_id,
+            Category.name.label("category_name"),
         )
+        .outerjoin(Category, Transaction.category_id == Category.id)
         .where(Transaction.user_id == user.id)
         .order_by(Transaction.tx_date.desc(), Transaction.created_at.desc())
     )
-    all_txs = all_tx_res.scalars().all()
+    all_tx_rows = all_tx_res.all()
 
     period_income = Decimal("0.00")
     period_expense = Decimal("0.00")
@@ -114,13 +130,13 @@ async def get_dashboard(
     cat_totals: dict[tuple, Decimal] = defaultdict(lambda: Decimal("0.00"))
     timeline_map: dict[str, dict] = {}
 
-    for tx in all_txs:
-        tx_dt = tx.tx_date if tx.tx_date.tzinfo else tx.tx_date.replace(tzinfo=timezone.utc)
-        amt = Decimal(tx.amount)
+    for amt_raw, tx_type, raw_tx_date, cat_id, cat_name in all_tx_rows:
+        tx_dt = raw_tx_date if raw_tx_date.tzinfo else raw_tx_date.replace(tzinfo=timezone.utc)
+        amt = Decimal(amt_raw)
 
-        if tx.type == "income":
+        if tx_type == "income":
             all_txs_net += amt
-        elif tx.type == "expense":
+        elif tx_type == "expense":
             all_txs_net -= amt
 
         # Timeline bucket (day-wise, week-wise, monthly, yearly)
@@ -132,25 +148,25 @@ async def get_dashboard(
                 "expense": Decimal("0.00"),
                 "transfer": Decimal("0.00"),
             }
-        if tx.type == "income":
+        if tx_type == "income":
             timeline_map[b_key]["income"] += amt
-        elif tx.type == "expense":
+        elif tx_type == "expense":
             timeline_map[b_key]["expense"] += amt
-        elif tx.type == "transfer":
+        elif tx_type == "transfer":
             timeline_map[b_key]["transfer"] += amt
 
-        # Current period vs prior periods (for carry forward)
-        if tx_dt >= start_dt:
-            if tx.type == "income":
+        # Current period vs prior periods (with upper bound so past month filters exclude future months)
+        if start_dt <= tx_dt < end_dt:
+            if tx_type == "income":
                 period_income += amt
-            elif tx.type == "expense":
+            elif tx_type == "expense":
                 period_expense += amt
-                cat_key = (tx.category_id, tx.category.name if tx.category else "Uncategorized")
+                cat_key = (cat_id, cat_name or "Uncategorized")
                 cat_totals[cat_key] += amt
-        else:
-            if tx.type == "income":
+        elif tx_dt < start_dt:
+            if tx_type == "income":
                 prior_net += amt
-            elif tx.type == "expense":
+            elif tx_type == "expense":
                 prior_net -= amt
 
     initial_opening = (total_cash_balance - all_txs_net).quantize(Decimal("0.01"))
@@ -189,7 +205,18 @@ async def get_dashboard(
         )
     timeline = list(reversed(chronological_buckets))[:12]
 
-    recent_transactions = [serialize_tx(tx) for tx in all_txs[:8]]
+    recent_res = await db.execute(
+        select(Transaction)
+        .options(
+            selectinload(Transaction.category),
+            selectinload(Transaction.payment_method),
+            selectinload(Transaction.to_payment_method),
+        )
+        .where(Transaction.user_id == user.id)
+        .order_by(Transaction.tx_date.desc(), Transaction.created_at.desc())
+        .limit(8)
+    )
+    recent_transactions = [serialize_tx(tx) for tx in recent_res.scalars().all()]
 
     summary = DashboardSummary(
         period=period,

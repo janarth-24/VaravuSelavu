@@ -14,7 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_db
 from models import User
 
-SECRET_KEY = os.environ.get("MONEY_TRACKER_SECRET", "money-tracker-dev-secret-change-in-prod")
+_DEV_SECRET = "money-tracker-dev-secret-change-in-prod"
+SECRET_KEY = os.environ.get("MONEY_TRACKER_SECRET", _DEV_SECRET)
+if (os.environ.get("RENDER") or os.environ.get("ENV") == "production") and SECRET_KEY == _DEV_SECRET:
+    raise RuntimeError("MONEY_TRACKER_SECRET must be set to a secure random value in production")
 TOKEN_EXPIRY_SECONDS = 60 * 60 * 24 * 365  # 365 days (persistent login)
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -91,11 +94,10 @@ async def get_current_user(
 
 
 async def get_current_user_download(
-    token: str | None = None,
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    raw_token = (credentials.credentials if credentials else None) or token
+    raw_token = credentials.credentials if credentials else None
     if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

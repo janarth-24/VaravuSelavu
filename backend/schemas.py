@@ -86,6 +86,16 @@ class TransactionCreate(BaseModel):
     notes: Optional[str] = None
 
 
+class TransactionUpdate(BaseModel):
+    amount: Optional[Decimal] = Field(None, gt=0)
+    type: Optional[Literal["income", "expense", "transfer"]] = None
+    category_id: Optional[UUID] = None
+    payment_method_id: Optional[UUID] = None
+    to_payment_method_id: Optional[UUID] = None
+    tx_date: Optional[datetime] = None
+    notes: Optional[str] = None
+
+
 class TransactionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID

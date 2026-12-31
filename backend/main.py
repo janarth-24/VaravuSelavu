@@ -1,6 +1,7 @@
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import logging
+import os
 import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -56,10 +57,19 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_default_origins = [
+    "https://varavu-selavu-sigma.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8081",
+    "http://127.0.0.1:8081",
+]
+_extra_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_default_origins + _extra_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -74,11 +84,16 @@ async def rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     if path in ("/", "/api/v1/health"):
         return await call_next(request)
-    ip = request.client.host if request.client else "unknown"
+    fwd = request.headers.get("x-forwarded-for")
+    ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
     now = time.monotonic()
     is_auth = path.startswith("/api/v1/auth/")
     limit = 30 if is_auth else 180
     bucket_key = f"{ip}:{'auth' if is_auth else 'api'}"
+    if len(_rate_buckets) > 5000:
+        stale = [k for k, v in _rate_buckets.items() if not v or now - v[-1] > 60.0]
+        for k in stale:
+            del _rate_buckets[k]
     q = _rate_buckets[bucket_key]
     while q and now - q[0] > 60.0:
         q.popleft()

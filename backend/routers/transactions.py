@@ -14,7 +14,7 @@ from auth import get_current_user, get_current_user_download
 from cache import cache_invalidate_prefix
 from database import get_db
 from models import Category, PaymentMethod, Transaction, User
-from schemas import CsvImportOut, CsvImportRequest, ParseTextOut, ParseTextRequest, TransactionCreate, TransactionOut
+from schemas import CsvImportOut, CsvImportRequest, ParseTextOut, ParseTextRequest, TransactionCreate, TransactionOut, TransactionUpdate
 
 router = APIRouter(prefix="/api/v1/transactions", tags=["Transactions"])
 
@@ -200,6 +200,98 @@ async def create_transaction(
         .where(Transaction.id == tx.id)
     )
     return serialize_tx(res.scalar_one())
+
+
+@router.put("/{transaction_id}", response_model=TransactionOut)
+async def update_transaction(
+    transaction_id: UUID,
+    payload: TransactionUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(Transaction)
+        .options(selectinload(Transaction.payment_method), selectinload(Transaction.to_payment_method))
+        .where(Transaction.id == transaction_id, Transaction.user_id == user.id)
+    )
+    tx = res.scalar_one_or_none()
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    old_amt = Decimal(tx.amount)
+    if tx.type == "income" and tx.payment_method:
+        tx.payment_method.balance = Decimal(tx.payment_method.balance) - old_amt
+    elif tx.type == "expense" and tx.payment_method:
+        tx.payment_method.balance = Decimal(tx.payment_method.balance) + old_amt
+    elif tx.type == "transfer":
+        if tx.payment_method:
+            tx.payment_method.balance = Decimal(tx.payment_method.balance) + old_amt
+        if tx.to_payment_method:
+            tx.to_payment_method.balance = Decimal(tx.to_payment_method.balance) - old_amt
+
+    new_type = payload.type or tx.type
+    new_amount = Decimal(payload.amount) if payload.amount is not None else old_amt
+    new_src_id = payload.payment_method_id or tx.payment_method_id
+    new_dst_id = payload.to_payment_method_id if payload.to_payment_method_id is not None else tx.to_payment_method_id
+
+    src_res = await db.execute(
+        select(PaymentMethod).where(PaymentMethod.id == new_src_id, PaymentMethod.user_id == user.id)
+    )
+    src_account = src_res.scalar_one_or_none()
+    if not src_account:
+        raise HTTPException(status_code=404, detail="Source account not found")
+
+    dst_account = None
+    if new_type == "transfer":
+        if not new_dst_id:
+            raise HTTPException(status_code=400, detail="Destination account is required for transfers")
+        if new_dst_id == new_src_id:
+            raise HTTPException(status_code=400, detail="Source and destination accounts must be different")
+        dst_res = await db.execute(
+            select(PaymentMethod).where(PaymentMethod.id == new_dst_id, PaymentMethod.user_id == user.id)
+        )
+        dst_account = dst_res.scalar_one_or_none()
+        if not dst_account:
+            raise HTTPException(status_code=404, detail="Destination account not found")
+    elif payload.category_id is not None:
+        cat_res = await db.execute(
+            select(Category).where(Category.id == payload.category_id, Category.user_id == user.id)
+        )
+        if not cat_res.scalar_one_or_none():
+            raise HTTPException(status_code=404, detail="Category not found")
+
+    if new_type == "income":
+        src_account.balance = Decimal(src_account.balance) + new_amount
+    elif new_type == "expense":
+        src_account.balance = Decimal(src_account.balance) - new_amount
+    elif new_type == "transfer" and dst_account:
+        src_account.balance = Decimal(src_account.balance) - new_amount
+        dst_account.balance = Decimal(dst_account.balance) + new_amount
+
+    tx.type = new_type
+    tx.amount = new_amount
+    tx.payment_method_id = new_src_id
+    tx.to_payment_method_id = new_dst_id if new_type == "transfer" else None
+    tx.category_id = None if new_type == "transfer" else (payload.category_id if payload.category_id is not None else tx.category_id)
+    if payload.tx_date is not None:
+        tx.tx_date = payload.tx_date
+    if payload.notes is not None:
+        tx.notes = payload.notes
+
+    await db.commit()
+    cache_invalidate_prefix(f"dash:{user.id}:")
+    cache_invalidate_prefix(f"shub:{user.id}:")
+
+    refreshed = await db.execute(
+        select(Transaction)
+        .options(
+            selectinload(Transaction.category),
+            selectinload(Transaction.payment_method),
+            selectinload(Transaction.to_payment_method),
+        )
+        .where(Transaction.id == tx.id)
+    )
+    return serialize_tx(refreshed.scalar_one())
 
 
 @router.delete("/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)

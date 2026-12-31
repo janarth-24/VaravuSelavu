@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkedIn Website Demo Recorder</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #131a2a;
+      --panel-border: #232d45;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #0a66c2;
+      --accent-hover: #004182;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --success: #10b981;
+      --warn: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #131d36 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .title-group h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .title-group p {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(10, 102, 194, 0.15);
+      border: 1px solid rgba(10, 102, 194, 0.4);
+      color: #60a5fa;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 16px;
+      color: #e2e8f0;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+
+    select {
+      width: 100%;
+      background: #0d1322;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    select:focus {
+      border-color: var(--accent);
+    }
+
+    .toggles {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin: 16px 0;
+    }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.88rem;
+      background: #0d1322;
+      border: 1px solid var(--panel-border);
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .toggle-row input {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: #fff;
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.99);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-danger {
+      background: var(--danger);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger-hover);
+    }
+
+    .btn-secondary {
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: #273549;
+    }
+
+    .btn-success {
+      background: var(--success);
+      color: #052e16;
+    }
+
+    .btn-success:hover:not(:disabled) {
+      background: #059669;
+      color: #fff;
+    }
+
+    .stage-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #0d1322;
+      border: 1px solid var(--panel-border);
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .dot.recording {
+      background: var(--danger);
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25);
+      animation: pulse 1.2s infinite;
+    }
+
+    .dot.paused {
+      background: var(--warn);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .preview-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #070a12;
+      border: 1px dashed #2e3a59;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .preview-box canvas,
+    .preview-box video {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+    }
+
+    .preview-box canvas.active,
+    .preview-box video.active {
+      display: block;
+    }
+
+    .placeholder {
+      text-align: center;
+      padding: 24px;
+      color: var(--muted);
+      max-width: 420px;
+    }
+
+    .placeholder strong {
+      display: block;
+      color: var(--text);
+      font-size: 1rem;
+      margin-bottom: 6px;
+    }
+
+    .countdown-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 15, 25, 0.8);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 4.5rem;
+      font-weight: 800;
+      color: #fff;
+      z-index: 10;
+    }
+
+    .countdown-overlay.visible {
+      display: flex;
+    }
+
+    .meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--panel-border);
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .error-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      font-size: 0.85rem;
+    }
+
+    .error-banner.visible {
+      display: block;
+    }
+
+    .tips {
+      margin-top: 16px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      background: #0d1322;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .tips strong {
+      color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>Website Demo Video Recorder</h1>
+        <p>Record your website tab or screen with clean framing for LinkedIn</p>
+      </div>
+      <div class="badge">LinkedIn Ready • 1080p</div>
+    </header>
+
+    <div class="layout">
+      <!-- Controls Panel -->
+      <aside class="card">
+        <h2>Recording Settings</h2>
+
+        <div class="field">
+          <label for="aspectRatio">LinkedIn Aspect Ratio</label>
+          <select id="aspectRatio">
+            <option value="16:9">16:9 Landscape (1920 × 1080)</option>
+            <option value="1:1">1:1 Square (1080 × 1080)</option>
+            <option value="4:5">4:5 Portrait (1080 × 1350)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="frameStyle">Background Frame</label>
+          <select id="frameStyle">
+            <option value="gradient">Framed (LinkedIn Blue Gradient)</option>
+            <option value="dark">Framed (Sleek Dark Slate)</option>
+            <option value="raw">Raw Fullscreen (No Padding)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="fps">Frame Rate</label>
+          <select id="fps">
+            <option value="30">30 FPS (Smaller File)</option>
+            <option value="60">60 FPS (Smoother Scroll)</option>
+          </select>
+        </div>
+
+        <div class="toggles">
+          <label class="toggle-row">
+            <span>Include Microphone</span>
+            <input type="checkbox" id="micToggle" />
+          </label>
+          <label class="toggle-row">
+            <span>Include Tab / System Audio</span>
+            <input type="checkbox" id="sysAudioToggle" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Webcam Bubble (Bottom-Right)</span>
+            <input type="checkbox" id="webcamToggle" />
+          </label>
+          <label class="toggle-row">
+            <span>3-Second Countdown</span>
+            <input type="checkbox" id="countdownToggle" checked />
+          </label>
+        </div>
+
+        <div class="btn-group">
+          <button id="startBtn" class="btn-primary">Start Recording</button>
+          <button id="pauseBtn" class="btn-secondary" disabled>Pause</button>
+          <button id="stopBtn" class="btn-danger" disabled>Stop Recording</button>
+          <button id="downloadBtn" class="btn-success" disabled>Download Video</button>
+        </div>
+
+        <div id="errorBanner" class="error-banner"></div>
+      </aside>
+
+      <!-- Preview Stage -->
+      <main class="card">
+        <div class="stage-header">
+          <div class="status-pill">
+            <span id="statusDot" class="dot"></span>
+            <span id="statusText">Ready to record</span>
+          </div>
+          <div id="timerText" style="font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.05rem;">
+            00:00
+          </div>
+        </div>
+
+        <div class="preview-box" id="previewBox">
+          <div class="placeholder" id="placeholder">
+            <strong>Select your website tab to begin</strong>
+            Click <b>Start Recording</b>, choose the browser tab or window showing your website, and record a 30–90s walkthrough for LinkedIn.
+          </div>
+          <canvas id="compositorCanvas"></canvas>
+          <video id="playbackVideo" controls playsinline></video>
+          <div id="countdownOverlay" class="countdown-overlay">3</div>
+        </div>
+
+        <div class="meta-bar">
+          <span id="formatInfo">Output: Auto (MP4 if supported, otherwise WebM)</span>
+          <span id="sizeInfo">File size: —</span>
+        </div>
+
+        <div class="tips">
+          <strong>LinkedIn Upload Tip:</strong> Keep demos between <strong>30–90 seconds</strong>. If your browser saves as <code>.webm</code> and you prefer <code>.mp4</code>, you can upload <code>.webm</code> directly or convert it with CloudConvert / FFmpeg.
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+
+    const aspectRatioEl = document.getElementById("aspectRatio");
+    const frameStyleEl = document.getElementById("frameStyle");
+    const fpsEl = document.getElementById("fps");
+    const micToggle = document.getElementById("micToggle");
+    const sysAudioToggle = document.getElementById("sysAudioToggle");
+    const webcamToggle = document.getElementById("webcamToggle");
+    const countdownToggle = document.getElementById("countdownToggle");
+
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const timerText = document.getElementById("timerText");
+    const placeholder = document.getElementById("placeholder");
+    const canvas = document.getElementById("compositorCanvas");
+    const playbackVideo = document.getElementById("playbackVideo");
+    const countdownOverlay = document.getElementById("countdownOverlay");
+    const errorBanner = document.getElementById("errorBanner");
+    const formatInfo = document.getElementById("formatInfo");
+    const sizeInfo = document.getElementById("sizeInfo");
+
+    const ctx = canvas.getContext("2d");
+
+    let displayStream = null;
+    let micStream = null;
+    let webcamStream = null;
+    let audioContext = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordedBlob = null;
+    let recordedExtension = "webm";
+    let animationFrameId = null;
+    let timerInterval = null;
+    let elapsedSeconds = 0;
+    let isPaused = false;
+
+    const screenVideo = document.createElement("video");
+    screenVideo.muted = true;
+    screenVideo.playsInline = true;
+
+    const webcamVideo = document.createElement("video");
+    webcamVideo.muted = true;
+    webcamVideo.playsInline = true;
+
+    const ASPECT_DIMENSIONS = {
+      "16:9": { width: 1920, height: 1080 },
+      "1:1": { width: 1080, height: 1080 },
+      "4:5": { width: 1080, height: 1350 }
+    };
+
+    function showError(message) {
+      errorBanner.textContent = message;
+      errorBanner.classList.add("visible");
+    }
+
+    function clearError() {
+      errorBanner.textContent = "";
+      errorBanner.classList.remove("visible");
+    }
+
+    function formatTime(totalSeconds) {
+      const mins = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+      const secs = String(totalSeconds % 60).padStart(2, "0");
+      return `${mins}:${secs}`;
+    }
+
+    function pickSupportedMimeType() {
+      const candidates = [
+        { mime: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" },
+        { mime: "video/mp4", ext: "mp4" },
+        { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+        { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+        { mime: "video/webm", ext: "webm" }
+      ];
+      for (const item of candidates) {
+        if (MediaRecorder.isTypeSupported(item.mime)) {
+          return item;
+        }
+      }
+      return { mime: "", ext: "webm" };
+    }
+
+    function drawRoundedRect(context, x, y, width, height, radius) {
+      context.beginPath();
+      context.moveTo(x + radius, y);
+      context.lineTo(x + width - radius, y);
+      context.quadraticCurveTo(x + width, y, x + width, y + radius);
+      context.lineTo(x + width, y + height - radius);
+      context.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      context.lineTo(x + radius, y + height);
+      context.quadraticCurveTo(x, y + height, x, y + height - radius);
+      context.lineTo(x, y + radius);
+      context.quadraticCurveTo(x, y, x + radius, y);
+      context.closePath();
+    }
+
+    function renderFrame() {
+      const { width, height } = canvas;
+      const frameStyle = frameStyleEl.value;
+
+      // Background
+      if (frameStyle === "gradient") {
+        const grad = ctx.createLinearGradient(0, 0, width, height);
+        grad.addColorStop(0, "#0a66c2");
+        grad.addColorStop(0.5, "#112240");
+        grad.addColorStop(1, "#0f172a");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+      } else if (frameStyle === "dark") {
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Draw captured screen/tab
+      if (screenVideo.readyState >= 2 && screenVideo.videoWidth > 0) {
+        const padding = frameStyle === "raw" ? 0 : Math.round(Math.min(width, height) * 0.055);
+        const availW = width - padding * 2;
+        const availH = height - padding * 2;
+
+        const videoRatio = screenVideo.videoWidth / screenVideo.videoHeight;
+        const boxRatio = availW / availH;
+
+        let drawW, drawH;
+        if (videoRatio > boxRatio) {
+          drawW = availW;
+          drawH = availW / videoRatio;
+        } else {
+          drawH = availH;
+          drawW = availH * videoRatio;
+        }
+
+        const drawX = (width - drawW) / 2;
+        const drawY = (height - drawH) / 2;
+
+        if (frameStyle !== "raw") {
+          ctx.save();
+          ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+          ctx.shadowBlur = 36;
+          ctx.shadowOffsetY = 14;
+          drawRoundedRect(ctx, drawX, drawY, drawW, drawH, 20);
+          ctx.fillStyle = "#000";
+          ctx.fill();
+          ctx.restore();
+
+          ctx.save();
+          drawRoundedRect(ctx, drawX, drawY, drawW, drawH, 20);
+          ctx.clip();
+          ctx.drawImage(screenVideo, drawX, drawY, drawW, drawH);
+          ctx.restore();
+        } else {
+          ctx.drawImage(screenVideo, drawX, drawY, drawW, drawH);
+        }
+      }
+
+      // Optional circular webcam overlay
+      if (webcamStream && webcamVideo.readyState >= 2 && webcamVideo.videoWidth > 0) {
+        const camSize = Math.round(Math.min(width, height) * 0.2);
+        const margin = Math.round(Math.min(width, height) * 0.04);
+        const cx = width - margin - camSize / 2;
+        const cy = height - margin - camSize / 2;
+        const radius = camSize / 2;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+        ctx.shadowBlur = 18;
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.clip();
+
+        // Center-crop webcam into square
+        const vw = webcamVideo.videoWidth;
+        const vh = webcamVideo.videoHeight;
+        const minSide = Math.min(vw, vh);
+        const sx = (vw - minSide) / 2;
+        const sy = (vh - minSide) / 2;
+        ctx.drawImage(webcamVideo, sx, sy, minSide, minSide, cx - radius, cy - radius, camSize, camSize);
+        ctx.restore();
+      }
+
+      animationFrameId = requestAnimationFrame(renderFrame);
+    }
+
+    async function runCountdown() {
+      if (!countdownToggle.checked) return;
+      countdownOverlay.classList.add("visible");
+      for (let i = 3; i >= 1; i--) {
+        countdownOverlay.textContent = String(i);
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      countdownOverlay.classList.remove("visible");
+    }
+
+    function cleanupStreams() {
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      [displayStream, micStream, webcamStream].forEach((stream) => {
+        if (stream) {
+          stream.getTracks().forEach((track) => track.stop());
+        }
+      });
+      displayStream = null;
+      micStream = null;
+      webcamStream = null;
+
+      if (audioContext) {
+        audioContext.close().catch(() => {});
+        audioContext = null;
+      }
+    }
+
+    function setSettingsDisabled(disabled) {
+      aspectRatioEl.disabled = disabled;
+      frameStyleEl.disabled = disabled;
+      fpsEl.disabled = disabled;
+      micToggle.disabled = disabled;
+      sysAudioToggle.disabled = disabled;
+      webcamToggle.disabled = disabled;
+      countdownToggle.disabled = disabled;
+    }
+
+    startBtn.addEventListener("click", async () => {
+      clearError();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        showError("Your browser does not support screen recording. Please use Chrome, Edge, or Firefox on desktop.");
+        return;
+      }
+
+      try {
+        const fps = Number(fpsEl.value);
+        const dims = ASPECT_DIMENSIONS[aspectRatioEl.value];
+        canvas.width = dims.width;
+        canvas.height = dims.height;
+
+        // 1. Capture screen / tab
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: fps } },
+          audio: sysAudioToggle.checked
+        });
+
+        screenVideo.srcObject = displayStream;
+        await screenVideo.play();
+
+        // Stop gracefully if user clicks browser's "Stop sharing" bar
+        displayStream.getVideoTracks()[0].addEventListener("ended", () => {
+          if (mediaRecorder && mediaRecorder.state !== "inactive") {
+            stopRecording();
+          }
+        });
+
+        // 2. Optional microphone
+        if (micToggle.checked) {
+          try {
+            micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch (err) {
+            showError("Microphone permission denied. Recording will continue without mic audio.");
+          }
+        }
+
+        // 3. Optional webcam
+        if (webcamToggle.checked) {
+          try {
+            webcamStream = await navigator.mediaDevices.getUserMedia({
+              video: { width: 480, height: 480, facingMode: "user" },
+              audio: false
+            });
+            webcamVideo.srcObject = webcamStream;
+            await webcamVideo.play();
+          } catch (err) {
+            showError("Webcam permission denied. Recording will continue without webcam overlay.");
+          }
+        }
+
+        // Prepare preview
+        playbackVideo.classList.remove("active");
+        playbackVideo.src = "";
+        placeholder.style.display = "none";
+        canvas.classList.add("active");
+
+        renderFrame();
+
+        // Countdown before recording starts
+        setSettingsDisabled(true);
+        startBtn.disabled = true;
+        await runCountdown();
+
+        // Combine canvas video + mixed audio tracks
+        const canvasStream = canvas.captureStream(fps);
+        const combinedTracks = [...canvasStream.getVideoTracks()];
+
+        const hasSysAudio = displayStream.getAudioTracks().length > 0;
+        const hasMicAudio = micStream && micStream.getAudioTracks().length > 0;
+
+        if (hasSysAudio || hasMicAudio) {
+          audioContext = new AudioContext();
+          const destination = audioContext.createMediaStreamDestination();
+
+          if (hasSysAudio) {
+            const sysSource = audioContext.createMediaStreamSource(
+              new MediaStream(displayStream.getAudioTracks())
+            );
+            sysSource.connect(destination);
+          }
+          if (hasMicAudio) {
+            const micSource = audioContext.createMediaStreamSource(micStream);
+            micSource.connect(destination);
+          }
+
+          combinedTracks.push(...destination.stream.getAudioTracks());
+        }
+
+        const finalStream = new MediaStream(combinedTracks);
+        const chosen = pickSupportedMimeType();
+        recordedExtension = chosen.ext;
+
+        const recorderOptions = { videoBitsPerSecond: 8_000_000 };
+        if (chosen.mime) {
+          recorderOptions.mimeType = chosen.mime;
+        }
+
+        recordedChunks = [];
+        recordedBlob = null;
+        mediaRecorder = new MediaRecorder(finalStream, recorderOptions);
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            recordedChunks.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstop = () => {
+          const mimeType = mediaRecorder.mimeType || (recordedExtension === "mp4" ? "video/mp4" : "video/webm");
+          recordedBlob = new Blob(recordedChunks, { type: mimeType });
+          const url = URL.createObjectURL(recordedBlob);
+
+          canvas.classList.remove("active");
+          playbackVideo.src = url;
+          playbackVideo.classList.add("active");
+
+          const sizeMb = (recordedBlob.size / (1024 * 1024)).toFixed(2);
+          formatInfo.textContent = `Output: .${recordedExtension.toUpperCase()} (${mimeType.split(";")[0]})`;
+          sizeInfo.textContent = `File size: ${sizeMb} MB`;
+
+          downloadBtn.disabled = false;
+          pauseBtn.disabled = true;
+          stopBtn.disabled = true;
+          startBtn.disabled = false;
+          setSettingsDisabled(false);
+
+          statusDot.className = "dot";
+          statusText.textContent = "Recording ready";
+          cleanupStreams();
+        };
+
+        mediaRecorder.start(500);
+        elapsedSeconds = 0;
+        isPaused = false;
+        timerText.textContent = "00:00";
+        formatInfo.textContent = `Recording: .${recordedExtension.toUpperCase()} @ ${dims.width}×${dims.height}`;
+        sizeInfo.textContent = "File size: Recording...";
+
+        timerInterval = setInterval(() => {
+          if (!isPaused) {
+            elapsedSeconds += 1;
+            timerText.textContent = formatTime(elapsedSeconds);
+          }
+        }, 1000);
+
+        statusDot.className = "dot recording";
+        statusText.textContent = "Recording...";
+        pauseBtn.disabled = false;
+        stopBtn.disabled = false;
+        downloadBtn.disabled = true;
+      } catch (err) {
+        cleanupStreams();
+        setSettingsDisabled(false);
+        startBtn.disabled = false;
+        statusDot.className = "dot";
+        statusText.textContent = "Ready to record";
+        if (err && err.name !== "NotAllowedError") {
+          showError(`Could not start recording: ${err.message}`);
+        }
+      }
+    });
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+    }
+
+    pauseBtn.addEventListener("click", () => {
+      if (!mediaRecorder) return;
+      if (!isPaused) {
+        mediaRecorder.pause();
+        isPaused = true;
+        pauseBtn.textContent = "Resume";
+        statusDot.className = "dot paused";
+        statusText.textContent = "Paused";
+      } else {
+        mediaRecorder.resume();
+        isPaused = false;
+        pauseBtn.textContent = "Pause";
+        statusDot.className = "dot recording";
+        statusText.textContent = "Recording...";
+      }
+    });
+
+    stopBtn.addEventListener("click", stopRecording);
+
+    downloadBtn.addEventListener("click", () => {
+      if (!recordedBlob) return;
+      const url = URL.createObjectURL(recordedBlob);
+      const a = document.createElement("a");
+      const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      a.href = url;
+      a.download = `linkedin-website-demo-${timestamp}.${recordedExtension}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  </script>
+</body>
+</html>

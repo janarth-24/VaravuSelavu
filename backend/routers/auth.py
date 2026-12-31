@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import create_access_token, get_current_user, hash_password, verify_password
+from cache import cache_invalidate_prefix
 from database import get_db
 from models import User
 from schemas import TokenOut, UserLogin, UserOut, UserRegister
@@ -48,3 +49,15 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)):
     return UserOut.model_validate(user)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_account(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    uid = user.id
+    await db.delete(user)
+    await db.commit()
+    cache_invalidate_prefix(f"dash:{uid}:")
+    cache_invalidate_prefix(f"shub:{uid}:")

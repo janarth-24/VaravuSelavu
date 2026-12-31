@@ -23,7 +23,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { API_BASE, api, fmtMoney, getStoredToken, getStoredUser } from './api';
+import { api, downloadCsv, fmtMoney, getStoredToken, getStoredUser } from './api';
 import { SmartSavingsHub } from './components/SmartSavingsHub';
 import type {
   Account,
@@ -141,6 +141,11 @@ export default function App() {
   const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
   const [billRepeatMap, setBillRepeatMap] = useState<Record<string, WebBillRepeatMeta>>(() => getWebBillRepeatMap());
   const [showGuideModal, setShowGuideModal] = useState(() => localStorage.getItem('vs_seen_guide_v1') !== '1');
+  const [showPrivacyModal, setShowPrivacyModal] = useState(() => window.location.pathname === '/privacy');
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(
+    () => window.location.pathname === '/delete-account'
+  );
+  const [deleteAccountBusy, setDeleteAccountBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [defaultTxType, setDefaultTxType] = useState<TxType>('expense');
   const [txVisibleCount, setTxVisibleCount] = useState(50);
@@ -217,6 +222,29 @@ export default function App() {
   }, [user, loadAll]);
 
   if (!user) {
+    if (showPrivacyModal) {
+      return (
+        <PrivacyPolicyModal
+          onClose={() => {
+            setShowPrivacyModal(false);
+            if (window.location.pathname === '/privacy') window.history.replaceState(null, '', '/');
+          }}
+        />
+      );
+    }
+    if (showDeleteAccountModal) {
+      return (
+        <DeleteAccountModal
+          signedIn={false}
+          busy={false}
+          onConfirm={async () => {}}
+          onClose={() => {
+            setShowDeleteAccountModal(false);
+            if (window.location.pathname === '/delete-account') window.history.replaceState(null, '', '/');
+          }}
+        />
+      );
+    }
     return <AuthScreen onAuthenticated={(u) => setUser(u)} />;
   }
 
@@ -286,7 +314,7 @@ export default function App() {
           </button>
           <button
             className="btn btn-secondary btn-sm"
-            style={{ width: '100%' }}
+            style={{ width: '100%', marginBottom: 8 }}
             onClick={() => {
               api.logout();
               setUser(null);
@@ -294,6 +322,22 @@ export default function App() {
           >
             <LogOut size={14} /> Sign Out
           </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ flex: 1, fontSize: '0.74rem' }}
+              onClick={() => setShowPrivacyModal(true)}
+            >
+              Privacy Policy
+            </button>
+            <button
+              className="btn btn-danger btn-sm"
+              style={{ flex: 1, fontSize: '0.74rem' }}
+              onClick={() => setShowDeleteAccountModal(true)}
+            >
+              Delete Account
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -646,21 +690,20 @@ export default function App() {
                 <p className="page-subtitle">Track income, expenses, and transfers between accounts</p>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
-                <a
+                <button
                   className="btn btn-secondary"
-                  style={{ textDecoration: 'none' }}
-                  href={`${API_BASE}/transactions/export/csv?${new URLSearchParams({
-                    token: getStoredToken() || '',
-                    ...(txFilter !== 'all' ? { type: txFilter } : {}),
-                    ...(txPeriod !== 'all' ? { period: txPeriod } : {}),
-                    ...(txStartDate ? { start_date: txStartDate } : {}),
-                    ...(txEndDate ? { end_date: txEndDate } : {}),
-                    ...(txSearch ? { search: txSearch } : {}),
-                  }).toString()}`}
-                  download="money-tracker-transactions.csv"
+                  onClick={() =>
+                    downloadCsv('/transactions/export/csv', 'money-tracker-transactions.csv', {
+                      ...(txFilter !== 'all' ? { type: txFilter } : {}),
+                      ...(txPeriod !== 'all' ? { period: txPeriod } : {}),
+                      ...(txStartDate ? { start_date: txStartDate } : {}),
+                      ...(txEndDate ? { end_date: txEndDate } : {}),
+                      ...(txSearch ? { search: txSearch } : {}),
+                    }).catch((e) => setError(e instanceof Error ? e.message : 'Export failed'))
+                  }
                 >
                   <Download size={16} /> Download CSV
-                </a>
+                </button>
                 <button className="btn btn-secondary" onClick={() => setShowCsvImport(true)}>
                   <Upload size={16} /> Import CSV
                 </button>
@@ -762,16 +805,16 @@ export default function App() {
                 <p className="page-subtitle">Track stocks, mutual funds, ETFs, crypto, gold &amp; fixed deposits</p>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
-                <a
+                <button
                   className="btn btn-secondary"
-                  style={{ textDecoration: 'none' }}
-                  href={`${API_BASE}/investments/export/csv?${new URLSearchParams({
-                    token: getStoredToken() || '',
-                  }).toString()}`}
-                  download="money-tracker-investments.csv"
+                  onClick={() =>
+                    downloadCsv('/investments/export/csv', 'money-tracker-investments.csv').catch((e) =>
+                      setError(e instanceof Error ? e.message : 'Export failed')
+                    )
+                  }
                 >
                   <Download size={16} /> Download CSV
-                </a>
+                </button>
                 <button className="btn btn-primary" onClick={() => setShowInvModal(true)}>
                   <Plus size={16} /> Add Asset
                 </button>
@@ -1458,6 +1501,39 @@ export default function App() {
           onClose={() => {
             localStorage.setItem('vs_seen_guide_v1', '1');
             setShowGuideModal(false);
+          }}
+        />
+      )}
+
+      {showPrivacyModal && (
+        <PrivacyPolicyModal
+          onClose={() => {
+            setShowPrivacyModal(false);
+            if (window.location.pathname === '/privacy') window.history.replaceState(null, '', '/');
+          }}
+        />
+      )}
+
+      {showDeleteAccountModal && (
+        <DeleteAccountModal
+          signedIn={Boolean(user)}
+          busy={deleteAccountBusy}
+          onConfirm={async () => {
+            setDeleteAccountBusy(true);
+            try {
+              await api.deleteMyUserAccount();
+              api.logout();
+              setUser(null);
+              setShowDeleteAccountModal(false);
+            } catch (e: unknown) {
+              setError(e instanceof Error ? e.message : 'Failed to delete account');
+            } finally {
+              setDeleteAccountBusy(false);
+            }
+          }}
+          onClose={() => {
+            setShowDeleteAccountModal(false);
+            if (window.location.pathname === '/delete-account') window.history.replaceState(null, '', '/');
           }}
         />
       )}
@@ -3275,6 +3351,90 @@ function WebSipDueModal({
             {busy ? 'Paying...' : 'Pay SIP Now'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function PrivacyPolicyModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>VaravuSelavu Privacy Policy</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.88rem', color: 'var(--muted)' }}>
+          <p>
+            <strong style={{ color: 'var(--text)' }}>1. Data We Collect:</strong> When you create an account, we store your email/login ID, optional display name, and the personal finance records you enter (accounts, transactions, budgets, bills, investments, goals, debts, and savings challenges).
+          </p>
+          <p>
+            <strong style={{ color: 'var(--text)' }}>2. How Data Is Used:</strong> Your data is used solely to display your balances, analytics, and sync your records between the mobile app and website. We do not sell your data or share it with third-party advertisers.
+          </p>
+          <p>
+            <strong style={{ color: 'var(--text)' }}>3. Security:</strong> Passwords are hashed using PBKDF2-SHA256. All cloud communication uses HTTPS encryption.
+          </p>
+          <p>
+            <strong style={{ color: 'var(--text)' }}>4. Offline Mode &amp; Deletion:</strong> Offline mobile data stays on your device until you choose to sync. You can permanently delete your cloud account and all associated records at any time from the <em>Delete Account</em> option in the app or at <code>/delete-account</code>.
+          </p>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 18 }}>
+          <button className="btn btn-primary" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeleteAccountModal({
+  signedIn,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  signedIn: boolean;
+  busy: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 style={{ color: 'var(--expense)' }}>Delete Account &amp; Data</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        {signedIn ? (
+          <>
+            <p className="page-subtitle" style={{ marginBottom: 14 }}>
+              This will permanently delete your VaravuSelavu account and all synced transactions, accounts, budgets, bills, investments, debts, goals, and Smart Savings Hub records. This action cannot be undone.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+              <button className="btn btn-danger" onClick={onConfirm} disabled={busy}>
+                {busy ? 'Deleting...' : 'Permanently Delete Account'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="page-subtitle" style={{ marginBottom: 14 }}>
+              To delete your VaravuSelavu cloud account and all associated data:
+            </p>
+            <ol style={{ paddingLeft: 18, fontSize: '0.88rem', color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
+              <li>Sign in to your account on the VaravuSelavu web app or mobile app.</li>
+              <li>Click <strong>Delete Account</strong> in the sidebar (Web) or in the <strong>Accounts</strong> tab (Mobile).</li>
+              <li>Confirm permanent deletion—your user record and all linked financial data are erased immediately.</li>
+            </ol>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-primary" onClick={onClose}>Back to Sign In</button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

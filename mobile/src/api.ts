@@ -574,6 +574,49 @@ export const api = {
     await AsyncStorage.removeItem(SESSION_KEY);
   },
 
+  deleteMyUserAccount: async (): Promise<void> => {
+    const uid = currentUserId;
+    try {
+      const rawCfg = await AsyncStorage.getItem(CLOUD_CFG_KEY);
+      if (rawCfg) {
+        const cfg = JSON.parse(rawCfg) as CloudSyncConfig & { token?: string; apiBase?: string };
+        if (cfg?.token && cfg?.apiBase) {
+          await fetch(`${cfg.apiBase}/auth/me`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${cfg.token}` },
+          });
+        }
+      }
+    } catch {
+      // Proceed with local erasure even if offline
+    }
+    if (uid) {
+      const db = await loadDB();
+      db.users = db.users.filter((u) => u.id !== uid);
+      db.accounts = db.accounts.filter((a) => a.user_id !== uid);
+      db.categories = db.categories.filter((c) => c.user_id !== uid);
+      db.transactions = db.transactions.filter((t) => t.user_id !== uid);
+      db.budgets = db.budgets.filter((b) => b.user_id !== uid);
+      db.investments = db.investments.filter((i) => i.user_id !== uid);
+      db.bills = db.bills.filter((b) => b.user_id !== uid);
+      db.goals = db.goals.filter((g) => g.user_id !== uid);
+      if (db.debts) {
+        db.debts = db.debts.filter((d) => d.user_id !== uid);
+      }
+      await saveDB(db);
+
+      const hub = await loadHubDB(uid);
+      hub.challenges = hub.challenges.filter((c) => c.user_id !== uid);
+      hub.records = hub.records.filter((r) => r.user_id !== uid);
+      hub.habits = hub.habits.filter((h) => h.user_id !== uid);
+      await saveHubDB(hub);
+    }
+    currentUserId = null;
+    await AsyncStorage.removeItem(CLOUD_CFG_KEY);
+    await AsyncStorage.removeItem(SESSION_KEY);
+    await AsyncStorage.setItem(SIGNED_OUT_KEY, '1');
+  },
+
   getDashboard: async (period: Period = 'month'): Promise<DashboardSummary> => {
     const userId = requireUserId();
     const db = await loadDB();

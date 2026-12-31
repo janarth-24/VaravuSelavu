@@ -93,6 +93,7 @@ export const api = {
     return res;
   },
   logout: () => clearAuth(),
+  deleteMyUserAccount: () => request<void>('/auth/me', { method: 'DELETE' }),
   getDashboard: (period: Period = 'month', month?: number, year?: number) => {
     const params = new URLSearchParams();
     params.set('period', period);
@@ -263,6 +264,31 @@ export const api = {
   logHabit: (id: string, data: { log_date: string; status: 'completed' | 'skipped' }) =>
     request<FinancialHabit>(`/savings-hub/habits/${id}/log`, { method: 'POST', body: JSON.stringify(data) }),
 };
+
+export async function downloadCsv(
+  endpoint: string,
+  filename: string,
+  params: Record<string, string> = {}
+): Promise<void> {
+  const token = getStoredToken();
+  const qs = new URLSearchParams(params).toString();
+  const url = `${API_BASE}${endpoint}${qs ? `?${qs}` : ''}`;
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Export failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
+}
 
 export function fmtMoney(val: string | number | undefined | null): string {
   const num = Number(val ?? 0);

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -17,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { api, AutoIncomeRule, CloudSyncConfig, fmtMoney, restoreSession } from './src/api';
@@ -175,12 +177,25 @@ export default function App() {
     AsyncStorage.getItem('vs_app_lang_v1').then((l) => {
       if (l === 'ta' || l === 'en') setLang(l);
     });
-    AsyncStorage.getItem('vs_app_pin_v1').then((p) => {
-      if (p && p.length === 4) {
-        setAppPin(p);
-        setPinLocked(true);
+    (async () => {
+      try {
+        let p = await SecureStore.getItemAsync('vs_app_pin_v1');
+        if (!p) {
+          const legacy = await AsyncStorage.getItem('vs_app_pin_v1');
+          if (legacy && legacy.length === 4) {
+            await SecureStore.setItemAsync('vs_app_pin_v1', legacy);
+            await AsyncStorage.removeItem('vs_app_pin_v1');
+            p = legacy;
+          }
+        }
+        if (p && p.length === 4) {
+          setAppPin(p);
+          setPinLocked(true);
+        }
+      } catch {
+        // Ignore SecureStore read errors
       }
-    });
+    })();
     AsyncStorage.getItem('vs_seen_guide_v1').then((seen) => {
       if (seen !== '1') setShowGuideModal(true);
     });
@@ -1404,6 +1419,49 @@ export default function App() {
                     >
                       <Text style={styles.secondaryBtnText}>Switch / Sign Out</Text>
                     </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() =>
+                        Linking.openURL('https://varavu-selavu-sigma.vercel.app/privacy').catch(() =>
+                          Alert.alert(
+                            'Privacy Policy',
+                            'VaravuSelavu stores your financial records locally on your device and syncs only when you connect your cloud account over HTTPS. We never sell your data.'
+                          )
+                        )
+                      }
+                    >
+                      <Text style={styles.secondaryBtnText}>Privacy Policy</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.dangerBtn}
+                      onPress={() =>
+                        Alert.alert(
+                          'Delete Account & Data',
+                          'This will permanently erase your local profile and synced cloud account data. This cannot be undone.',
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Delete Forever',
+                              style: 'destructive',
+                              onPress: async () => {
+                                try {
+                                  await api.deleteMyUserAccount();
+                                  await SecureStore.deleteItemAsync('vs_app_pin_v1');
+                                  setAppPin(null);
+                                  setPinLocked(false);
+                                  setUser(null);
+                                  Alert.alert('Account Deleted', 'Your account and financial data have been removed.');
+                                } catch (e: unknown) {
+                                  Alert.alert('Error', e instanceof Error ? e.message : 'Failed to delete account');
+                                }
+                              },
+                            },
+                          ]
+                        )
+                      }
+                    >
+                      <Text style={styles.dangerBtnText}>Delete Account</Text>
+                    </Pressable>
                   </View>
                 </View>
               </>
@@ -1556,11 +1614,11 @@ export default function App() {
             onClose={() => setShowPinModal(false)}
             onSaved={async (newPin) => {
               if (newPin) {
-                await AsyncStorage.setItem('vs_app_pin_v1', newPin);
+                await SecureStore.setItemAsync('vs_app_pin_v1', newPin);
                 setAppPin(newPin);
-                Alert.alert('App Lock Enabled', '4-digit PIN lock is now active.');
+                Alert.alert('App Lock Enabled', '4-digit PIN lock is now active (hardware-encrypted).');
               } else {
-                await AsyncStorage.removeItem('vs_app_pin_v1');
+                await SecureStore.deleteItemAsync('vs_app_pin_v1');
                 setAppPin(null);
                 setPinLocked(false);
                 Alert.alert('App Lock Removed', 'PIN lock has been turned off.');
