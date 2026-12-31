@@ -87,6 +87,7 @@ export default function App() {
   const [autoSipIds, setAutoSipIds] = useState<string[]>([]);
   const [autoLogs, setAutoLogs] = useState<string[]>([]);
   const [showAutoIncomeModal, setShowAutoIncomeModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
   const [period, setPeriod] = useState<Period>('month');
@@ -368,6 +369,9 @@ export default function App() {
             </View>
           </View>
           <View style={styles.actionRow}>
+            <Pressable style={styles.secondaryBtn} onPress={() => setShowGuideModal(true)}>
+              <Text style={styles.secondaryBtnText}>?</Text>
+            </Pressable>
             <Pressable style={styles.secondaryBtn} onPress={() => setHideBalances((v) => !v)}>
               <Text style={styles.secondaryBtnText}>{hideBalances ? 'Show ₹' : 'Hide ₹'}</Text>
             </Pressable>
@@ -505,7 +509,7 @@ export default function App() {
                   </View>
                 )}
 
-                <View style={styles.card}>
+                <View style={[styles.card, { borderColor: 'rgba(124, 92, 255, 0.45)', backgroundColor: '#131C31' }]}>
                   <Text style={styles.label}>{t('Net Worth', 'மொத்த சொத்து')}</Text>
                   <Text style={styles.bigValue}>{hideBalances ? '₹••••••' : fmtMoney(dashboard.net_worth)}</Text>
                   <View style={styles.rowBetween}>
@@ -1584,6 +1588,8 @@ export default function App() {
             }}
           />
         )}
+
+        {showGuideModal && <MobileGuideModal onClose={() => setShowGuideModal(false)} />}
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -3369,45 +3375,80 @@ function ContributeGoalModal({
   );
 }
 
+function MobileGuideModal({ onClose }: { onClose: () => void }) {
+  const guide = [
+    ['Home & Carry-Forward', 'View Net Worth, Safe-to-Spend Today, Top Spending Breakdown, and Day/Week/Month/Year carry-forward balances.'],
+    ['Smart Quick Add', 'Type naturally like "Spent 250 food via UPI" or tap a preset chip. Learns your category choices automatically.'],
+    ['Cashflow & Calendar', 'Search/filter transactions, view the monthly Financial Calendar, or export CSV.'],
+    ['Investments & SIPs', 'Track Stocks, Mutual Funds, Monthly SIPs (with due popup & Auto-Pay), FDs (rate & maturity countdown), and Gold.'],
+    ['Smart Savings Hub', 'Digital Box, 365-Day (₹66,795), 100-Box (₹1,01,000), 100-Day Mini Challenge & Habits. Kept separate from bank balances.'],
+    ['Accounts, Debts & Bills', 'Manage Bank/UPI/Credit Cards, Udhaar (Lent/Borrowed), 93-day Recharge Reminders, Auto-Salary & Cloud Sync.'],
+  ];
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.modalBox, { maxHeight: '85%' }]}>
+          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+            <Text style={styles.sectionTitle}>How VaravuSelavu Works</Text>
+            <Pressable style={styles.secondaryBtn} onPress={onClose}>
+              <Text style={styles.secondaryBtnText}>Close</Text>
+            </Pressable>
+          </View>
+          <ScrollView>
+            <View style={{ gap: 10 }}>
+              {guide.map(([title, desc]) => (
+                <View key={title} style={styles.card}>
+                  <Text style={[styles.cardTitle, { color: '#C4B5FD', marginBottom: 4 }]}>{title}</Text>
+                  <Text style={styles.muted}>{desc}</Text>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#090D16' },
+  container: { flex: 1, backgroundColor: '#070B14' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#293548',
-    backgroundColor: '#111827',
+    borderBottomColor: 'rgba(148, 163, 184, 0.16)',
+    backgroundColor: '#0F172A',
   },
-  headerTitle: { color: '#F8FAFC', fontSize: 21, fontWeight: '800' },
-  headerSub: { color: '#94A3B8', fontSize: 13, marginTop: 2 },
+  headerTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: '800' },
+  headerSub: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, gap: 14, paddingBottom: 28 },
   card: {
-    backgroundColor: '#111827',
+    backgroundColor: '#0F172A',
     borderWidth: 1,
-    borderColor: '#293548',
-    borderRadius: 16,
+    borderColor: 'rgba(148, 163, 184, 0.16)',
+    borderRadius: 18,
     padding: 16,
   },
   twoCol: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   halfCard: { flex: 1 },
-  actionRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  label: { color: '#94A3B8', fontSize: 13, fontWeight: '600' },
+  actionRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  label: { color: '#94A3B8', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   bigValue: { color: '#F8FAFC', fontSize: 30, fontWeight: '800', marginVertical: 6 },
   statVal: { color: '#F8FAFC', fontSize: 18, fontWeight: '700', marginTop: 4 },
   cardTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '700' },
   muted: { color: '#94A3B8', fontSize: 13 },
-  sectionTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  sectionTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: '800', marginBottom: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   incomeText: { color: '#10D99B' },
   expenseText: { color: '#FF5C7A' },
   transferText: { color: '#38BDF8' },
   badge: {
-    color: '#C4B5FD',
+    color: '#DDD6FE',
     backgroundColor: '#1E293B',
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -3416,24 +3457,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'capitalize',
   },
-  primaryBtn: { backgroundColor: '#7C5CFF', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },
-  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+  primaryBtn: { backgroundColor: '#7C5CFF', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12 },
+  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   secondaryBtn: {
     backgroundColor: '#1E293B',
     borderWidth: 1,
-    borderColor: '#293548',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 11,
   },
-  secondaryBtnText: { color: '#F8FAFC', fontWeight: '600', fontSize: 14 },
+  secondaryBtnText: { color: '#F8FAFC', fontWeight: '600', fontSize: 13 },
   dangerBtn: {
     backgroundColor: 'rgba(255, 92, 122, 0.16)',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 11,
   },
-  dangerBtnText: { color: '#FDA4AF', fontWeight: '700', fontSize: 14 },
+  dangerBtnText: { color: '#FDA4AF', fontWeight: '700', fontSize: 13 },
   pillRow: { flexDirection: 'row', gap: 8, marginBottom: 10, flexWrap: 'wrap' },
   pill: { backgroundColor: '#1E293B', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
   pillActive: { backgroundColor: '#7C5CFF' },
@@ -3442,26 +3483,26 @@ const styles = StyleSheet.create({
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: '#293548',
-    backgroundColor: '#111827',
+    borderTopColor: 'rgba(148, 163, 184, 0.16)',
+    backgroundColor: '#0F172A',
     paddingVertical: 10,
-    paddingHorizontal: 8,
-    gap: 6,
+    paddingHorizontal: 6,
+    gap: 4,
   },
   tabItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 12,
   },
-  tabItemActive: { backgroundColor: 'rgba(124, 92, 255, 0.18)' },
-  tabText: { color: '#94A3B8', fontSize: 15, fontWeight: '700' },
-  tabTextActive: { color: '#C4B5FD', fontWeight: '800' },
+  tabItemActive: { backgroundColor: 'rgba(124, 92, 255, 0.22)' },
+  tabText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
+  tabTextActive: { color: '#DDD6FE', fontWeight: '800' },
   progressTrack: {
     width: '100%',
     height: 8,
-    backgroundColor: '#090D16',
+    backgroundColor: '#070B14',
     borderRadius: 999,
     overflow: 'hidden',
     marginTop: 8,
@@ -3469,12 +3510,12 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', borderRadius: 999 },
   errorBanner: { backgroundColor: 'rgba(255, 92, 122, 0.18)', padding: 12, marginHorizontal: 16, marginTop: 10, borderRadius: 12 },
   errorText: { color: '#FDA4AF', fontSize: 13 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 18 },
-  modalBox: { backgroundColor: '#111827', borderRadius: 18, padding: 20, borderWidth: 1, borderColor: '#293548' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.8)', justifyContent: 'center', padding: 18 },
+  modalBox: { backgroundColor: '#0F172A', borderRadius: 20, padding: 20, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.24)' },
   input: {
-    backgroundColor: '#090D16',
+    backgroundColor: '#070B14',
     borderWidth: 1,
-    borderColor: '#293548',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
     borderRadius: 12,
     padding: 12,
     fontSize: 15,

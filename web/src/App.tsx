@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  HelpCircle,
   LayoutDashboard,
   LogOut,
   PieChart,
@@ -139,6 +140,7 @@ export default function App() {
   const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
   const [defaultInvType, setDefaultInvType] = useState<AssetType>('stock');
   const [billRepeatMap, setBillRepeatMap] = useState<Record<string, WebBillRepeatMeta>>(() => getWebBillRepeatMap());
+  const [showGuideModal, setShowGuideModal] = useState(false);
 
   const now = new Date();
   const [budgetMonth] = useState(now.getMonth() + 1);
@@ -259,6 +261,13 @@ export default function App() {
           <div style={{ fontSize: '0.74rem', color: 'var(--muted)', marginBottom: 10, wordBreak: 'break-all' }}>
             {user.email}
           </div>
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{ width: '100%', marginBottom: 8 }}
+            onClick={() => setShowGuideModal(true)}
+          >
+            <HelpCircle size={14} /> How It Works (Guide)
+          </button>
           <button
             className="btn btn-secondary btn-sm"
             style={{ width: '100%', marginBottom: 8 }}
@@ -397,7 +406,7 @@ export default function App() {
                 )}
 
                 <div className="grid-4">
-                  <div className="card">
+                  <div className="card hero-card">
                     <div className="stat-label">
                       <span>Net Worth</span>
                       <Briefcase size={16} />
@@ -1391,6 +1400,8 @@ export default function App() {
           }}
         />
       )}
+
+      {showGuideModal && <AppGuideModal onClose={() => setShowGuideModal(false)} />}
 
       {!dismissedSipPrompt && investments.some((i) => isWebSipDue(i, sipMap[i.id])) && (
         <WebSipDueModal
@@ -3080,6 +3091,38 @@ function SettleDebtModal({
           </div>
           <button className="btn btn-primary">Confirm Settlement</button>
         </form>
+      </div>
+    </div>
+  );
+}
+
+function AppGuideModal({ onClose }: { onClose: () => void }) {
+  const items = [
+    ['Dashboard & Carry-Forward', 'Tracks Net Worth, Safe-to-Spend Today, and automatically carries your closing balance forward across Day, Week, Month, and Year views.'],
+    ['Smart Quick Add', 'Type naturally like "Spent 250 on Swiggy via UPI" or tap a 1-tap preset chip. It learns your category choices automatically.'],
+    ['Calendar', 'Visual monthly grid showing daily income, expenses, and upcoming Bill/SIP due dates.'],
+    ['Investments & Monthly SIP', 'Track Stocks, Mutual Funds, Monthly SIPs (with automatic due popup), FDs (interest rate & maturity countdown), Gold, and Dividends.'],
+    ['Smart Savings Hub', 'Digital Savings Box, 365-Day Challenge (₹66,795), 100-Box (₹1,01,000), 100-Day Mini Challenge, Financial Habits, and Reports. Savings records stay separate from your bank balance.'],
+    ['Accounts, Cards & Debts', 'Manage Bank, Cash, UPI, Credit Cards (limit & due day), and Udhaar / Debts (money lent or borrowed).'],
+    ['Budgets & Recharge Bills', 'Set monthly budgets (with 80%/100% alerts) and bill reminders—including 28, 84, 93, or 365-day mobile recharge cycles.'],
+  ];
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <div className="modal-header">
+          <h3>How VaravuSelavu Works</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {items.map(([title, desc]) => (
+            <div key={title} className="card" style={{ padding: 12 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4, color: '#DDD6FE' }}>{title}</div>
+              <div className="page-subtitle" style={{ fontSize: '0.82rem' }}>{desc}</div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
