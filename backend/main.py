@@ -1,7 +1,11 @@
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import logging
-from fastapi import FastAPI
+import time
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from database import Base, async_session_maker, engine
@@ -27,6 +31,14 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tx_user_type ON transactions (user_id, type)"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_budget_user_ym ON budgets (user_id, year, month)"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_savings_rec_user_date ON savings_records (user_id, saved_date)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_pm_user ON payment_methods (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_cat_user ON categories (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_inv_user ON investments (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_bill_user ON bill_reminders (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_goal_user ON savings_goals (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_debt_user ON debts (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_sc_user ON savings_challenges (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_habit_user ON financial_habits (user_id)"))
         async with async_session_maker() as session:
             await ensure_seed_data(session)
         logger.info("Successfully connected to the database and verified seed data")
@@ -44,6 +56,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,6 +64,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Lightweight sliding-window rate limiter per client IP
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    if path in ("/", "/api/v1/health"):
+        return await call_next(request)
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    is_auth = path.startswith("/api/v1/auth/")
+    limit = 30 if is_auth else 180
+    bucket_key = f"{ip}:{'auth' if is_auth else 'api'}"
+    q = _rate_buckets[bucket_key]
+    while q and now - q[0] > 60.0:
+        q.popleft()
+    if len(q) >= limit:
+        return JSONResponse(status_code=429, content={"detail": "Too many requests. Please slow down."})
+    q.append(now)
+    return await call_next(request)
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)

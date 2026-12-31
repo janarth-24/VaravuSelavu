@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from auth import get_current_user, get_current_user_download
+from cache import cache_invalidate_prefix
 from database import get_db
 from models import Category, PaymentMethod, Transaction, User
 from schemas import CsvImportOut, CsvImportRequest, ParseTextOut, ParseTextRequest, TransactionCreate, TransactionOut
@@ -185,6 +186,8 @@ async def create_transaction(
     )
     db.add(tx)
     await db.commit()
+    cache_invalidate_prefix(f"dash:{user.id}:")
+    cache_invalidate_prefix(f"shub:{user.id}:")
 
     # Reload with relationships
     res = await db.execute(
@@ -227,6 +230,8 @@ async def delete_transaction(
 
     await db.delete(tx)
     await db.commit()
+    cache_invalidate_prefix(f"dash:{user.id}:")
+    cache_invalidate_prefix(f"shub:{user.id}:")
 
 
 @router.get("/export/csv")
@@ -420,4 +425,6 @@ async def import_transactions_csv(
         imported += 1
 
     await db.commit()
+    cache_invalidate_prefix(f"dash:{user.id}:")
+    cache_invalidate_prefix(f"shub:{user.id}:")
     return CsvImportOut(imported=imported, skipped=skipped)

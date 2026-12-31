@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from auth import get_current_user
+from cache import cache_get, cache_set
 from database import get_db
 from models import Investment, PaymentMethod, Transaction, User
 from routers.transactions import serialize_tx
@@ -48,6 +49,11 @@ async def get_dashboard(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    cache_key = f"dash:{user.id}:{period}:{month}:{year}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     now = datetime.now(timezone.utc)
     if month and year:
         now = now.replace(year=year, month=month, day=1)
@@ -185,7 +191,7 @@ async def get_dashboard(
 
     recent_transactions = [serialize_tx(tx) for tx in all_txs[:8]]
 
-    return DashboardSummary(
+    summary = DashboardSummary(
         period=period,
         net_worth=net_worth,
         total_cash_balance=total_cash_balance,
@@ -203,3 +209,5 @@ async def get_dashboard(
         timeline=timeline,
         recent_transactions=recent_transactions,
     )
+    cache_set(cache_key, summary, ttl_seconds=20)
+    return summary

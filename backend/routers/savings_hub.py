@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from auth import get_current_user, get_current_user_download
+from cache import cache_get, cache_invalidate_prefix, cache_set
 from database import get_db
 from models import (
     FinancialHabit,
@@ -206,6 +207,10 @@ async def get_savings_summary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    cache_key = f"shub:{user.id}:{period}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        return cached
     await _ensure_default_habits(db, user.id)
     now = datetime.now(timezone.utc)
 
@@ -347,7 +352,7 @@ async def get_savings_summary(
         for r in records[:25]
     ]
 
-    return SmartSavingsSummaryOut(
+    result = SmartSavingsSummaryOut(
         period=period,
         total_saved=total_saved,
         period_saved=period_saved,
@@ -375,6 +380,12 @@ async def get_savings_summary(
         monthly_series=[{"label": k, "amount": v} for k, v in sorted(monthly_buckets.items())[-12:]],
         recent_records=recent_out,
     )
+    return _cache_and_return_summary(cache_key, result)
+
+
+def _cache_and_return_summary(key: str, val: SmartSavingsSummaryOut) -> SmartSavingsSummaryOut:
+    cache_set(key, val, ttl_seconds=20)
+    return val
 
 
 @router.get("/challenges", response_model=List[SavingsChallengeOut])
@@ -521,17 +532,25 @@ async def confirm_challenge_slot(
 
     await db.commit()
     await db.refresh(ch)
+    cache_invalidate_prefix(f"shub:{user.id}:")
     slots = list(existing_slots) + ([payload.slot_index] if payload.slot_index is not None else [])
     return _serialize_challenge(ch, slots)
 
 
 @router.get("/records", response_model=List[SavingsRecordOut])
-async def list_savings_records(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def list_savings_records(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     records = (
         await db.execute(
             select(SavingsRecord)
             .where(SavingsRecord.user_id == user.id)
             .order_by(SavingsRecord.saved_date.desc())
+            .offset(offset)
+            .limit(limit)
         )
     ).scalars().all()
     challenges = (await db.execute(select(SavingsChallenge).where(SavingsChallenge.user_id == user.id))).scalars().all()
