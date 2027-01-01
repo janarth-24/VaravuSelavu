@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -123,6 +124,8 @@ export default function App() {
   const [showCloudModal, setShowCloudModal] = useState(false);
   const [emis, setEmis] = useState<EmiItem[]>([]);
   const [showEmiModal, setShowEmiModal] = useState(false);
+  const syncingRef = useRef(false);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -271,6 +274,41 @@ export default function App() {
     })();
   }, [user, loadAll]);
 
+  // Simultaneous two-way cloud sync on foreground return + debounced auto-sync after local changes
+  const runSilentSync = useCallback(async (reloadAfter = true) => {
+    if (!user || !cloudCfg || syncingRef.current) return;
+    syncingRef.current = true;
+    try {
+      await api.syncWithCloud();
+      const updated = await api.getCloudSyncStatus();
+      setCloudCfg(updated);
+      if (reloadAfter) await loadAll();
+    } catch {
+      // Ignore offline/network errors during background sync
+    } finally {
+      syncingRef.current = false;
+    }
+  }, [user, cloudCfg, loadAll]);
+
+  useEffect(() => {
+    if (!user || !cloudCfg) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') runSilentSync(true);
+    });
+    return () => sub.remove();
+  }, [user, cloudCfg, runSilentSync]);
+
+  useEffect(() => {
+    if (!user || !cloudCfg || syncingRef.current) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      runSilentSync(false);
+    }, 2500);
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [user, cloudCfg, transactions.length, accounts.length, investments.length, goals.length, bills.length, budgets.length, runSilentSync]);
+
   // Schedule 9:00 AM reminders 1-day-before and on due-date for unpaid Bills & active EMIs
   useEffect(() => {
     if (!user || !dailyAlertOn) return;
@@ -380,9 +418,12 @@ export default function App() {
     }
   }
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    loadAll();
+    if (cloudCfg) {
+      await runSilentSync(false);
+    }
+    await loadAll();
   };
 
   const filteredTxs = txFilter === 'all' ? transactions : transactions.filter((t) => t.type === txFilter);

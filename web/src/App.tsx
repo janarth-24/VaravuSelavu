@@ -231,7 +231,22 @@ export default function App() {
   }, [user, period, txPeriod, txStartDate, txEndDate, txSearch, budgetMonth, budgetYear]);
 
   useEffect(() => {
-    if (user) loadAll();
+    if (!user) return;
+    loadAll();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadAll();
+    };
+    const onOnline = () => loadAll();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadAll();
+    }, 30000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(timer);
+    };
   }, [user, loadAll]);
 
   if (!user) {
