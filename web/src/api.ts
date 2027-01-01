@@ -55,9 +55,37 @@ export function clearAuth() {
   localStorage.removeItem(USER_KEY);
 }
 
+async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+  const delays = [2500, 5000, 8000];
+  let lastErr: unknown;
+  for (let i = 0; i <= delays.length; i++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status >= 502 && res.status <= 504 && i < delays.length) {
+        await new Promise((r) => setTimeout(r, delays[i]));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (i < delays.length) {
+        await new Promise((r) => setTimeout(r, delays[i]));
+        continue;
+      }
+    }
+  }
+  throw new Error(
+    lastErr instanceof Error && /fetch/i.test(lastErr.message)
+      ? 'Server is waking up (Render free tier). Please wait a few seconds and tap Refresh.'
+      : lastErr instanceof Error
+        ? lastErr.message
+        : 'Network request failed'
+  );
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetchWithRetry(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
