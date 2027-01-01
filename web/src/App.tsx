@@ -276,8 +276,18 @@ export default function App() {
     return <AuthScreen onAuthenticated={(u) => setUser(u)} />;
   }
 
-  const filteredTransactions =
-    txFilter === 'all' ? transactions : transactions.filter((t) => t.type === txFilter);
+  const filteredTransactions = transactions.filter((t) => {
+    if (txFilter !== 'all' && t.type !== txFilter) return false;
+    if (txSearch.trim()) {
+      const q = txSearch.trim().toLowerCase();
+      const hay = `${t.category_name || ''} ${t.payment_method_name || ''} ${t.to_payment_method_name || ''} ${t.notes || ''} ${t.amount} ${t.type}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    const dStr = new Date(t.tx_date).toISOString().slice(0, 10);
+    if (txStartDate && dStr < txStartDate) return false;
+    if (txEndDate && dStr > txEndDate) return false;
+    return true;
+  });
 
   const budgetWarnings = budgets.filter((b) => {
     const lim = Number(b.limit_amount);

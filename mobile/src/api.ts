@@ -859,8 +859,11 @@ export const api = {
       const q = filters.search.trim().toLowerCase();
       list = list.filter((t) => {
         const cat = db.categories.find((c) => c.id === t.category_id)?.name.toLowerCase() || '';
+        const acc = db.accounts.find((a) => a.id === t.payment_method_id)?.name.toLowerCase() || '';
         const notes = (t.notes || '').toLowerCase();
-        return cat.includes(q) || notes.includes(q);
+        const amt = String(t.amount || '');
+        const typ = (t.type || '').toLowerCase();
+        return cat.includes(q) || acc.includes(q) || notes.includes(q) || amt.includes(q) || typ.includes(q);
       });
     }
 

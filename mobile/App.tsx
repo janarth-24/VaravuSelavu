@@ -106,7 +106,9 @@ export default function App() {
   }
 
   const [txFilter, setTxFilter] = useState<'all' | TxType>('all');
+  const [txPeriod, setTxPeriod] = useState<'all' | Period>('all');
   const [period, setPeriod] = useState<Period>('month');
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [txSearch, setTxSearch] = useState('');
   const [txStartDate, setTxStartDate] = useState('');
   const [txEndDate, setTxEndDate] = useState('');
@@ -143,7 +145,7 @@ export default function App() {
         api.listAccounts(),
         api.listCategories(),
         api.listTransactions({
-          period,
+          period: txPeriod === 'all' ? undefined : txPeriod,
           search: txSearch || undefined,
           start_date: txStartDate || undefined,
           end_date: txEndDate || undefined,
@@ -177,7 +179,7 @@ export default function App() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user, period, txSearch, txStartDate, txEndDate, month, year]);
+  }, [user, period, txPeriod, txSearch, txStartDate, txEndDate, month, year]);
 
   useEffect(() => {
     restoreSession().then((savedUser) => {
@@ -316,6 +318,7 @@ export default function App() {
       if (showEmiModal) { setShowEmiModal(false); return true; }
       if (showRestoreModal) { setShowRestoreModal(false); return true; }
       if (showCalendarModal) { setShowCalendarModal(false); return true; }
+      if (showSettingsModal) { setShowSettingsModal(false); return true; }
       if (showGuideModal) { setShowGuideModal(false); return true; }
       if (tab !== 'dashboard') { setTab('dashboard'); return true; }
       return false;
@@ -324,7 +327,7 @@ export default function App() {
   }, [
     tab, showTxModal, showAccModal, showBudgetModal, showGoalModal,
     goalContribTarget, tradeTarget, returnsTarget, showCloudModal,
-    showPinModal, showBillModal, showEmiModal, showRestoreModal, showCalendarModal, showGuideModal,
+    showPinModal, showBillModal, showEmiModal, showRestoreModal, showCalendarModal, showSettingsModal, showGuideModal,
   ]);
 
   useEffect(() => {
@@ -455,7 +458,18 @@ export default function App() {
     await loadAll();
   };
 
-  const filteredTxs = txFilter === 'all' ? transactions : transactions.filter((t) => t.type === txFilter);
+  const filteredTxs = transactions.filter((t) => {
+    if (txFilter !== 'all' && t.type !== txFilter) return false;
+    if (txSearch.trim()) {
+      const q = txSearch.trim().toLowerCase();
+      const hay = `${t.category_name || ''} ${t.payment_method_name || ''} ${t.to_payment_method_name || ''} ${t.notes || ''} ${t.amount} ${t.type}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    const dStr = new Date(t.tx_date).toISOString().slice(0, 10);
+    if (txStartDate && dStr < txStartDate) return false;
+    if (txEndDate && dStr > txEndDate) return false;
+    return true;
+  });
 
   async function toggleDailyNotification() {
     if (dailyAlertOn) {
@@ -540,6 +554,13 @@ export default function App() {
               accessibilityLabel={hideBalances ? 'Show balances' : 'Hide balances'}
             >
               <Ionicons name={hideBalances ? 'eye-outline' : 'eye-off-outline'} size={18} color="#CBD5E1" />
+            </Pressable>
+            <Pressable
+              style={[styles.secondaryBtn, { paddingHorizontal: 10, paddingVertical: 8 }]}
+              onPress={() => setShowSettingsModal(true)}
+              accessibilityLabel="Settings"
+            >
+              <Ionicons name="settings-outline" size={18} color="#CBD5E1" />
             </Pressable>
             <Pressable style={styles.primaryBtn} onPress={() => setShowTxModal(true)}>
               <Text style={styles.primaryBtnText}>+ Add</Text>
@@ -808,7 +829,30 @@ export default function App() {
                     <Text style={styles.muted}>No transactions yet. Tap + Add above.</Text>
                   </View>
                 ) : (
-                  dashboard.recent_transactions.map((tx) => <TxRow key={tx.id} tx={tx} />)
+                  dashboard.recent_transactions.map((tx) => (
+                    <TxRow
+                      key={tx.id}
+                      tx={tx}
+                      onEdit={() => {
+                        setEditTxTarget(tx);
+                        setShowTxModal(true);
+                      }}
+                      onDelete={() =>
+                        Alert.alert('Delete Transaction', 'Reverse and delete this transaction?', [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Delete',
+                            style: 'destructive',
+                            onPress: async () => {
+                              await api.deleteTransaction(tx.id);
+                              await loadAll();
+                              showToast('Transaction deleted');
+                            },
+                          },
+                        ])
+                      }
+                    />
+                  ))
                 )}
               </>
             )}
@@ -879,13 +923,86 @@ export default function App() {
                   ))}
                 </View>
 
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {(['all', 'day', 'week', 'month', 'year'] as const).map((p) => (
+                      <Pressable
+                        key={p}
+                        style={[styles.pill, txPeriod === p && styles.pillActive]}
+                        onPress={() => setTxPeriod(p)}
+                      >
+                        <Text style={[styles.pillText, txPeriod === p && styles.pillTextActive]}>
+                          {p === 'all' ? 'ALL TIME' : p.toUpperCase()}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+
                 <TextInput
                   style={styles.input}
-                  placeholder="Search notes or category..."
+                  placeholder="Search notes, category, account or amount..."
                   placeholderTextColor="#64748b"
                   value={txSearch}
                   onChangeText={setTxSearch}
                 />
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Pressable
+                      style={styles.pill}
+                      onPress={() => {
+                        const today = new Date().toISOString().slice(0, 10);
+                        setTxStartDate(today);
+                        setTxEndDate(today);
+                      }}
+                    >
+                      <Text style={styles.pillText}>Today</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.pill}
+                      onPress={() => {
+                        const end = new Date();
+                        const start = new Date();
+                        start.setDate(end.getDate() - 6);
+                        setTxStartDate(start.toISOString().slice(0, 10));
+                        setTxEndDate(end.toISOString().slice(0, 10));
+                      }}
+                    >
+                      <Text style={styles.pillText}>Last 7 Days</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.pill}
+                      onPress={() => {
+                        const nowD = new Date();
+                        const start = new Date(nowD.getFullYear(), nowD.getMonth(), 1);
+                        setTxStartDate(start.toISOString().slice(0, 10));
+                        setTxEndDate(nowD.toISOString().slice(0, 10));
+                      }}
+                    >
+                      <Text style={styles.pillText}>This Month</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.pill}
+                      onPress={() => {
+                        setShowCalendarModal(true);
+                      }}
+                    >
+                      <Text style={styles.pillText}>Pick on Calendar</Text>
+                    </Pressable>
+                    {(txSearch || txStartDate || txEndDate) && (
+                      <Pressable
+                        style={[styles.pill, { borderWidth: 1, borderColor: '#f43f5e' }]}
+                        onPress={() => {
+                          setTxSearch('');
+                          setTxStartDate('');
+                          setTxEndDate('');
+                        }}
+                      >
+                        <Text style={[styles.pillText, { color: '#fda4af' }]}>Clear</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </ScrollView>
                 <View style={styles.twoCol}>
                   <TextInput
                     style={[styles.input, { flex: 1 }]}
@@ -1519,168 +1636,18 @@ export default function App() {
                   ))
                 )}
 
-                <View style={[styles.card, { marginTop: 14 }]}>
-                  <Text style={styles.label}>{t('Online Backup & Cloud Sync', 'ஆன்லைன் காப்பு & ஒத்திசைவு')}</Text>
-                  <Text style={[styles.muted, { marginTop: 4 }]}>
-                    {cloudCfg
-                      ? `Linked: ${cloudCfg.email}${cloudCfg.lastSyncAt ? ` · Last synced ${new Date(cloudCfg.lastSyncAt).toLocaleString()}` : ''}`
-                      : 'Offline only. Link your Website account to sync accounts, transactions, investments & goals.'}
-                  </Text>
-                  <View style={[styles.actionRow, { marginTop: 12 }]}>
-                    {cloudCfg ? (
-                      <>
-                        <Pressable
-                          style={styles.primaryBtn}
-                          disabled={syncing}
-                          onPress={async () => {
-                            setSyncing(true);
-                            try {
-                              const res = await api.syncWithCloud();
-                              const updated = await api.getCloudSyncStatus();
-                              setCloudCfg(updated);
-                              await loadAll();
-                              Alert.alert(
-                                'Sync Complete',
-                                `Uploaded ${res.pushed} item(s) and downloaded ${res.pulled} item(s).`
-                              );
-                            } catch (e: unknown) {
-                              const msg = e instanceof Error ? e.message : 'Sync failed';
-                              Alert.alert('Sync Failed', msg);
-                              const updated = await api.getCloudSyncStatus();
-                              setCloudCfg(updated);
-                            } finally {
-                              setSyncing(false);
-                            }
-                          }}
-                        >
-                          <Text style={styles.primaryBtnText}>{syncing ? 'Syncing...' : 'Sync Now'}</Text>
-                        </Pressable>
-                        <Pressable
-                          style={styles.secondaryBtn}
-                          onPress={async () => {
-                            await api.disconnectCloudSync();
-                            setCloudCfg(null);
-                          }}
-                        >
-                          <Text style={styles.secondaryBtnText}>Unlink</Text>
-                        </Pressable>
-                      </>
-                    ) : (
-                      <Pressable style={styles.primaryBtn} onPress={() => setShowCloudModal(true)}>
-                        <Text style={styles.primaryBtnText}>Sync with Website</Text>
-                      </Pressable>
-                    )}
+                <Pressable
+                  style={[styles.card, { marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
+                  onPress={() => setShowSettingsModal(true)}
+                >
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={styles.cardTitle}>{t('App Settings, Cloud Sync & Backup', 'அமைப்புகள், ஒத்திசைவு & காப்பு')}</Text>
+                    <Text style={styles.muted}>
+                      {cloudCfg ? `Cloud Sync: ${cloudCfg.email}` : 'PIN Lock, Language, 9 PM Alerts, Backup & Account'}
+                    </Text>
                   </View>
-                </View>
-
-                <View style={[styles.card, { marginTop: 14 }]}>
-                  <Text style={styles.label}>{t('Offline Backup (.json)', 'ஆஃப்லைன் காப்பு (.json)')}</Text>
-                  <Text style={[styles.muted, { marginTop: 4 }]}>
-                    {t(
-                      'Export a full backup file to save on Google Drive / WhatsApp, or restore from JSON.',
-                      'முழு தரவையும் .json கோப்பாக சேமிக்கவும் அல்லது மீட்டெடுக்கவும்.'
-                    )}
-                  </Text>
-                  <View style={[styles.actionRow, { marginTop: 12 }]}>
-                    <Pressable style={styles.secondaryBtn} onPress={exportOfflineBackup}>
-                      <Text style={styles.secondaryBtnText}>{t('Export Backup (.json)', 'காப்பு ஏற்றுமதி')}</Text>
-                    </Pressable>
-                    <Pressable style={styles.secondaryBtn} onPress={() => setShowRestoreModal(true)}>
-                      <Text style={styles.secondaryBtnText}>{t('Restore JSON', 'மீட்டெடு')}</Text>
-                    </Pressable>
-                  </View>
-                </View>
-
-                <View style={[styles.card, { marginTop: 14 }]}>
-                  <Text style={styles.label}>{user.full_name || user.email}</Text>
-                  <Text style={[styles.muted, { marginTop: 4 }]}>
-                    Offline Profile · Always Signed In ({user.email})
-                  </Text>
-                  <View style={[styles.actionRow, { marginTop: 12, flexWrap: 'wrap' }]}>
-                    <Pressable
-                      style={dailyAlertOn ? styles.primaryBtn : styles.secondaryBtn}
-                      onPress={toggleDailyNotification}
-                    >
-                      <Text style={dailyAlertOn ? styles.primaryBtnText : styles.secondaryBtnText}>
-                        {dailyAlertOn ? 'Daily 9 PM Alert: ON' : 'Daily 9 PM Alert: OFF'}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      style={appPin ? styles.primaryBtn : styles.secondaryBtn}
-                      onPress={() => setShowPinModal(true)}
-                    >
-                      <Text style={appPin ? styles.primaryBtnText : styles.secondaryBtnText}>
-                        {appPin ? 'App PIN Lock: ON' : 'Set App PIN Lock'}
-                      </Text>
-                    </Pressable>
-                    <Pressable style={styles.secondaryBtn} onPress={toggleLanguage}>
-                      <Text style={styles.secondaryBtnText}>
-                        {lang === 'ta' ? 'Language: தமிழ்' : 'Language: English'}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() =>
-                        Alert.alert('Switch Profile', 'Sign out to switch or create another local profile?', [
-                          { text: 'Cancel', style: 'cancel' },
-                          {
-                            text: 'Sign Out',
-                            style: 'destructive',
-                            onPress: async () => {
-                              await api.logout();
-                              setUser(null);
-                            },
-                          },
-                        ])
-                      }
-                    >
-                      <Text style={styles.secondaryBtnText}>Switch / Sign Out</Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.secondaryBtn}
-                      onPress={() =>
-                        Linking.openURL('https://varavu-selavu-sigma.vercel.app/privacy').catch(() =>
-                          Alert.alert(
-                            'Privacy Policy',
-                            'VaravuSelavu stores your financial records locally on your device and syncs only when you connect your cloud account over HTTPS. We never sell your data.'
-                          )
-                        )
-                      }
-                    >
-                      <Text style={styles.secondaryBtnText}>Privacy Policy</Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.dangerBtn}
-                      onPress={() =>
-                        Alert.alert(
-                          'Delete Account & Data',
-                          'This will permanently erase your local profile and synced cloud account data. This cannot be undone.',
-                          [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: 'Delete Forever',
-                              style: 'destructive',
-                              onPress: async () => {
-                                try {
-                                  await api.deleteMyUserAccount();
-                                  await SecureStore.deleteItemAsync('vs_app_pin_v1');
-                                  setAppPin(null);
-                                  setPinLocked(false);
-                                  setUser(null);
-                                  Alert.alert('Account Deleted', 'Your account and financial data have been removed.');
-                                } catch (e: unknown) {
-                                  Alert.alert('Error', e instanceof Error ? e.message : 'Failed to delete account');
-                                }
-                              },
-                            },
-                          ]
-                        )
-                      }
-                    >
-                      <Text style={styles.dangerBtnText}>Delete Account</Text>
-                    </Pressable>
-                  </View>
-                </View>
+                  <Ionicons name="chevron-forward" size={20} color="#94A3B8" />
+                </Pressable>
               </>
             )}
 
@@ -1725,6 +1692,187 @@ export default function App() {
             );
           })}
         </View>
+
+        <Modal visible={showSettingsModal} animationType="slide" transparent onRequestClose={() => setShowSettingsModal(false)}>
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalBox}>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={styles.sectionTitle}>{t('Settings & Account', 'அமைப்புகள் & கணக்கு')}</Text>
+                    <Text style={styles.muted} numberOfLines={1}>{user.full_name || user.email} · {user.email}</Text>
+                  </View>
+                  <Pressable style={styles.secondaryBtn} onPress={() => setShowSettingsModal(false)}>
+                    <Text style={styles.secondaryBtnText}>Close</Text>
+                  </Pressable>
+                </View>
+
+                <View style={[styles.card, { marginTop: 12 }]}>
+                  <Text style={styles.label}>{t('Online Cloud Sync', 'ஆன்லைன் ஒத்திசைவு')}</Text>
+                  <Text style={[styles.muted, { marginTop: 4 }]}>
+                    {cloudCfg
+                      ? `Linked: ${cloudCfg.email}${cloudCfg.lastSyncAt ? ` · ${new Date(cloudCfg.lastSyncAt).toLocaleString()}` : ''}`
+                      : 'Offline mode. Link your Website account for automatic two-way sync.'}
+                  </Text>
+                  <View style={[styles.actionRow, { marginTop: 10 }]}>
+                    {cloudCfg ? (
+                      <>
+                        <Pressable
+                          style={styles.primaryBtn}
+                          disabled={syncing}
+                          onPress={async () => {
+                            setSyncing(true);
+                            try {
+                              const res = await api.syncWithCloud();
+                              const updated = await api.getCloudSyncStatus();
+                              setCloudCfg(updated);
+                              await loadAll();
+                              Alert.alert('Sync Complete', `Uploaded ${res.pushed} and downloaded ${res.pulled} item(s).`);
+                            } catch (e: unknown) {
+                              Alert.alert('Sync Failed', e instanceof Error ? e.message : 'Sync failed');
+                            } finally {
+                              setSyncing(false);
+                            }
+                          }}
+                        >
+                          <Text style={styles.primaryBtnText}>{syncing ? 'Syncing...' : 'Sync Now'}</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.secondaryBtn}
+                          onPress={async () => {
+                            await api.disconnectCloudSync();
+                            setCloudCfg(null);
+                          }}
+                        >
+                          <Text style={styles.secondaryBtnText}>Unlink</Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <Pressable
+                        style={styles.primaryBtn}
+                        onPress={() => {
+                          setShowSettingsModal(false);
+                          setShowCloudModal(true);
+                        }}
+                      >
+                        <Text style={styles.primaryBtnText}>Sync with Website</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+
+                <View style={[styles.card, { marginTop: 10 }]}>
+                  <Text style={styles.label}>{t('Preferences & Security', 'விருப்பங்கள் & பாதுகாப்பு')}</Text>
+                  <View style={[styles.actionRow, { marginTop: 10 }]}>
+                    <Pressable style={dailyAlertOn ? styles.primaryBtn : styles.secondaryBtn} onPress={toggleDailyNotification}>
+                      <Text style={dailyAlertOn ? styles.primaryBtnText : styles.secondaryBtnText}>
+                        {dailyAlertOn ? '9 PM Alert: ON' : '9 PM Alert: OFF'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={appPin ? styles.primaryBtn : styles.secondaryBtn}
+                      onPress={() => {
+                        setShowSettingsModal(false);
+                        setShowPinModal(true);
+                      }}
+                    >
+                      <Text style={appPin ? styles.primaryBtnText : styles.secondaryBtnText}>
+                        {appPin ? 'PIN Lock: ON' : 'Set PIN Lock'}
+                      </Text>
+                    </Pressable>
+                    <Pressable style={styles.secondaryBtn} onPress={toggleLanguage}>
+                      <Text style={styles.secondaryBtnText}>{lang === 'ta' ? 'தமிழ்' : 'English'}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={[styles.card, { marginTop: 10 }]}>
+                  <Text style={styles.label}>{t('Backup & Restore (.json)', 'காப்பு & மீட்டெடுப்பு')}</Text>
+                  <View style={[styles.actionRow, { marginTop: 10 }]}>
+                    <Pressable style={styles.secondaryBtn} onPress={exportOfflineBackup}>
+                      <Text style={styles.secondaryBtnText}>Export JSON</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() => {
+                        setShowSettingsModal(false);
+                        setShowRestoreModal(true);
+                      }}
+                    >
+                      <Text style={styles.secondaryBtnText}>Restore JSON</Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={[styles.card, { marginTop: 10 }]}>
+                  <Text style={styles.label}>Account &amp; Legal</Text>
+                  <View style={[styles.actionRow, { marginTop: 10 }]}>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() =>
+                        Linking.openURL('https://varavu-selavu-sigma.vercel.app/privacy').catch(() =>
+                          Alert.alert('Privacy Policy', 'VaravuSelavu keeps offline data on your device and syncs over HTTPS.')
+                        )
+                      }
+                    >
+                      <Text style={styles.secondaryBtnText}>Privacy Policy</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={() =>
+                        Alert.alert('Switch Profile', 'Sign out to switch or create another local profile?', [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Sign Out',
+                            style: 'destructive',
+                            onPress: async () => {
+                              setShowSettingsModal(false);
+                              await api.logout();
+                              setUser(null);
+                            },
+                          },
+                        ])
+                      }
+                    >
+                      <Text style={styles.secondaryBtnText}>Sign Out</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.dangerBtn}
+                      onPress={() =>
+                        Alert.alert(
+                          'Delete Account & Data',
+                          'This permanently erases your local profile and synced cloud data. This cannot be undone.',
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Delete Forever',
+                              style: 'destructive',
+                              onPress: async () => {
+                                try {
+                                  await api.deleteMyUserAccount();
+                                  await SecureStore.deleteItemAsync('vs_app_pin_v1');
+                                  setAppPin(null);
+                                  setPinLocked(false);
+                                  setShowSettingsModal(false);
+                                  setUser(null);
+                                  Alert.alert('Account Deleted', 'Your account and financial data have been removed.');
+                                } catch (e: unknown) {
+                                  Alert.alert('Error', e instanceof Error ? e.message : 'Failed to delete account');
+                                }
+                              },
+                            },
+                          ]
+                        )
+                      }
+                    >
+                      <Text style={styles.dangerBtnText}>Delete Account</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
 
         <AddTransactionModal
           visible={showTxModal}
@@ -1916,6 +2064,12 @@ export default function App() {
             transactions={transactions}
             bills={bills}
             investments={investments}
+            onSelectDate={(ymd) => {
+              setTxStartDate(ymd);
+              setTxEndDate(ymd);
+              setShowCalendarModal(false);
+              setTab('transactions');
+            }}
             onClose={() => setShowCalendarModal(false)}
           />
         )}
@@ -2058,7 +2212,7 @@ function SetPinModal({
   const [err, setErr] = useState<string | null>(null);
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>{hasPin ? 'Change or Remove PIN' : 'Set 4-Digit App PIN'}</Text>
@@ -2145,7 +2299,7 @@ function AddBillModal({
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>Add Bill / EMI Reminder</Text>
@@ -2257,7 +2411,7 @@ function RestoreBackupModal({
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>Restore Offline Backup</Text>
@@ -2358,11 +2512,13 @@ function CalendarModal({
   transactions,
   bills,
   investments,
+  onSelectDate,
   onClose,
 }: {
   transactions: Transaction[];
   bills: BillReminder[];
   investments: Investment[];
+  onSelectDate?: (ymd: string) => void;
   onClose: () => void;
 }) {
   const now = new Date();
@@ -2380,7 +2536,7 @@ function CalendarModal({
   const selectedList = dayTxs(selectedDay);
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={[styles.modalBox, { maxHeight: '85%' }]}>
           <View style={styles.rowBetween}>
@@ -2434,6 +2590,17 @@ function CalendarModal({
               ))
             )}
           </ScrollView>
+          {onSelectDate && (
+            <Pressable
+              style={[styles.primaryBtn, { alignItems: 'center', marginTop: 10 }]}
+              onPress={() => {
+                const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`;
+                onSelectDate(ymd);
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Filter Cashflow to Day {selectedDay}</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>
@@ -2475,7 +2642,7 @@ function AddDebtModal({
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>Add Debt / Loan (Udhaar)</Text>
@@ -2567,7 +2734,7 @@ function SettleDebtModal({
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>Settle: {debt.person_name}</Text>
@@ -2639,7 +2806,7 @@ function AddAutoIncomeModal({
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>Auto-Credit Monthly Income</Text>
@@ -2735,7 +2902,7 @@ function CloudSyncModal({
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <Text style={styles.sectionTitle}>Sync with Website</Text>
@@ -3028,37 +3195,60 @@ function AddTransactionModal({
     setShowNewCat(false);
   }
 
+  const [saving, setSaving] = useState(false);
+
   async function save() {
-    if (!amount || Number(amount) <= 0 || !accountId) return;
-    if (editTx) {
-      await api.updateTransaction(editTx.id, {
-        amount: Number(amount),
-        type,
-        category_id: type === 'transfer' ? null : categoryId || null,
-        payment_method_id: accountId,
-        to_payment_method_id: type === 'transfer' ? toAccountId : null,
-        notes: notes || undefined,
-      });
-    } else {
-      await api.createTransaction({
-        amount: Number(amount),
-        type,
-        category_id: type === 'transfer' ? null : categoryId || null,
-        payment_method_id: accountId,
-        to_payment_method_id: type === 'transfer' ? toAccountId : null,
-        tx_date: new Date().toISOString(),
-        notes: notes || undefined,
-      });
+    const amtNum = Number(amount);
+    if (!amount || !Number.isFinite(amtNum) || amtNum <= 0) {
+      Alert.alert('Invalid Amount', 'Please enter a valid amount greater than 0.');
+      return;
     }
-    setAmount('');
-    setNotes('');
-    await onSaved();
+    const chosenAcc = accountId || accounts[0]?.id || '';
+    if (!chosenAcc) {
+      Alert.alert('No Account', 'Please create an account first in the Accounts tab.');
+      return;
+    }
+    if (type === 'transfer' && (!toAccountId || toAccountId === chosenAcc)) {
+      Alert.alert('Invalid Transfer', 'Please choose a different destination account.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editTx) {
+        await api.updateTransaction(editTx.id, {
+          amount: amtNum,
+          type,
+          category_id: type === 'transfer' ? null : categoryId || null,
+          payment_method_id: chosenAcc,
+          to_payment_method_id: type === 'transfer' ? toAccountId : null,
+          notes: notes || undefined,
+        });
+      } else {
+        await api.createTransaction({
+          amount: amtNum,
+          type,
+          category_id: type === 'transfer' ? null : categoryId || null,
+          payment_method_id: chosenAcc,
+          to_payment_method_id: type === 'transfer' ? toAccountId : null,
+          tx_date: new Date().toISOString(),
+          notes: notes || undefined,
+        });
+      }
+      setAmount('');
+      setNotes('');
+      await onSaved();
+    } catch (e: unknown) {
+      Alert.alert('Save Failed', e instanceof Error ? e.message : 'Unable to save transaction');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
         <View style={styles.modalBox}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <Text style={styles.sectionTitle}>{editTx ? 'Edit Transaction' : 'New Transaction'}</Text>
           <View style={styles.pillRow}>
             {(['expense', 'income', 'transfer'] as const).map((t) => (
@@ -3151,15 +3341,16 @@ function AddTransactionModal({
             onChangeText={setNotes}
           />
           <View style={[styles.rowBetween, { marginTop: 18 }]}>
-            <Pressable style={styles.secondaryBtn} onPress={onClose}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose} disabled={saving}>
               <Text style={styles.secondaryBtnText}>Cancel</Text>
             </Pressable>
-            <Pressable style={styles.primaryBtn} onPress={save}>
-              <Text style={styles.primaryBtnText}>Save</Text>
+            <Pressable style={styles.primaryBtn} onPress={save} disabled={saving}>
+              <Text style={styles.primaryBtnText}>{saving ? 'Saving...' : 'Save'}</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -3813,7 +4004,7 @@ function MobileGuideModal({ onClose }: { onClose: () => void }) {
     ['Accounts, Debts & Bills', 'Manage Bank/UPI/Credit Cards, Udhaar (Lent/Borrowed), 93-day Recharge Reminders, Auto-Salary & Cloud Sync.'],
   ];
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={[styles.modalBox, { maxHeight: '85%' }]}>
           <View style={[styles.rowBetween, { marginBottom: 10 }]}>
