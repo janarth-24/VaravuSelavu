@@ -23,6 +23,7 @@ import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { api, AutoIncomeRule, CloudSyncConfig, fmtMoney, restoreSession } from './src/api';
 import { MobileSmartSavingsHub } from './src/SmartSavingsHub';
 import type {
@@ -456,11 +457,19 @@ export default function App() {
             </View>
           </View>
           <View style={styles.actionRow}>
-            <Pressable style={styles.secondaryBtn} onPress={() => setShowGuideModal(true)}>
-              <Text style={styles.secondaryBtnText}>?</Text>
+            <Pressable
+              style={[styles.secondaryBtn, { paddingHorizontal: 10, paddingVertical: 8 }]}
+              onPress={() => setShowGuideModal(true)}
+              accessibilityLabel="App Guide"
+            >
+              <Ionicons name="help-circle-outline" size={18} color="#CBD5E1" />
             </Pressable>
-            <Pressable style={styles.secondaryBtn} onPress={() => setHideBalances((v) => !v)}>
-              <Text style={styles.secondaryBtnText}>{hideBalances ? 'Show ₹' : 'Hide ₹'}</Text>
+            <Pressable
+              style={[styles.secondaryBtn, { paddingHorizontal: 10, paddingVertical: 8 }]}
+              onPress={() => setHideBalances((v) => !v)}
+              accessibilityLabel={hideBalances ? 'Show balances' : 'Hide balances'}
+            >
+              <Ionicons name={hideBalances ? 'eye-outline' : 'eye-off-outline'} size={18} color="#CBD5E1" />
             </Pressable>
             <Pressable style={styles.primaryBtn} onPress={() => setShowTxModal(true)}>
               <Text style={styles.primaryBtnText}>+ Add</Text>
@@ -1600,33 +1609,47 @@ export default function App() {
                 </View>
               </>
             )}
-          </ScrollView>
-        )}
 
-        {tab === 'savings' && (
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-            <MobileSmartSavingsHub goals={goals} hideBalances={hideBalances} onGoalsChanged={loadAll} />
+            {tab === 'savings' && (
+              <MobileSmartSavingsHub goals={goals} hideBalances={hideBalances} onGoalsChanged={loadAll} />
+            )}
           </ScrollView>
         )}
 
         <View style={styles.tabBar}>
           {(
             [
-              ['dashboard', t('Home', 'முகப்பு')],
-              ['transactions', t('Cashflow', 'வரவு செலவு')],
-              ['investments', t('Invest', 'முதலீடு')],
-              ['savings', t('Savings', 'சேமிப்பு')],
-              ['accounts', t('Accounts', 'கணக்குகள்')],
+              ['dashboard', t('Home', 'முகப்பு'), 'home', 'home-outline'],
+              ['transactions', t('Cashflow', 'வரவு செலவு'), 'swap-horizontal', 'swap-horizontal-outline'],
+              ['investments', t('Invest', 'முதலீடு'), 'trending-up', 'trending-up-outline'],
+              ['savings', t('Savings', 'சேமிப்பு'), 'sparkles', 'sparkles-outline'],
+              ['accounts', t('Accounts', 'கணக்குகள்'), 'wallet', 'wallet-outline'],
             ] as const
-          ).map(([key, label]) => (
-            <Pressable
-              key={key}
-              style={[styles.tabItem, tab === key && styles.tabItemActive]}
-              onPress={() => setTab(key)}
-            >
-              <Text style={[styles.tabText, tab === key && styles.tabTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{label}</Text>
-            </Pressable>
-          ))}
+          ).map(([key, label, activeIcon, inactiveIcon]) => {
+            const active = tab === key;
+            return (
+              <Pressable
+                key={key}
+                style={[styles.tabItem, active && styles.tabItemActive]}
+                onPress={() => setTab(key)}
+              >
+                <Ionicons
+                  name={active ? activeIcon : inactiveIcon}
+                  size={20}
+                  color={active ? '#C4B5FD' : '#94A3B8'}
+                  style={{ marginBottom: 3 }}
+                />
+                <Text
+                  style={[styles.tabText, active && styles.tabTextActive]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <AddTransactionModal
@@ -3832,13 +3855,13 @@ const styles = StyleSheet.create({
   headerTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: '800' },
   headerSub: { color: '#94A3B8', fontSize: 12, marginTop: 2 },
   scroll: { flex: 1 },
-  scrollContent: { padding: 16, gap: 14, paddingBottom: 28 },
+  scrollContent: { padding: 14, gap: 12, paddingBottom: 24 },
   card: {
     backgroundColor: '#0F172A',
     borderWidth: 1,
     borderColor: 'rgba(148, 163, 184, 0.16)',
-    borderRadius: 18,
-    padding: 16,
+    borderRadius: 16,
+    padding: 14,
   },
   twoCol: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   halfCard: { flex: 1 },
@@ -3891,7 +3914,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(148, 163, 184, 0.16)',
     backgroundColor: '#0F172A',
-    paddingVertical: 10,
+    paddingVertical: 6,
     paddingHorizontal: 6,
     gap: 4,
   },
@@ -3899,11 +3922,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 7,
     borderRadius: 12,
   },
   tabItemActive: { backgroundColor: 'rgba(124, 92, 255, 0.22)' },
-  tabText: { color: '#94A3B8', fontSize: 12, fontWeight: '700' },
+  tabText: { color: '#94A3B8', fontSize: 11, fontWeight: '600' },
   tabTextActive: { color: '#DDD6FE', fontWeight: '800' },
   progressTrack: {
     width: '100%',
