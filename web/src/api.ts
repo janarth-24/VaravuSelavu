@@ -159,6 +159,18 @@ export const api = {
     tx_date: string;
     notes?: string;
   }) => request<Transaction>('/transactions', { method: 'POST', body: JSON.stringify(data) }),
+  updateTransaction: (
+    id: string,
+    data: {
+      amount?: number;
+      type?: TxType;
+      category_id?: string | null;
+      payment_method_id?: string;
+      to_payment_method_id?: string | null;
+      tx_date?: string;
+      notes?: string;
+    }
+  ) => request<Transaction>(`/transactions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteTransaction: (id: string) => request<void>(`/transactions/${id}`, { method: 'DELETE' }),
   parseText: (text: string) =>
     request<ParseTextResult>('/transactions/parse-text', { method: 'POST', body: JSON.stringify({ text }) }),

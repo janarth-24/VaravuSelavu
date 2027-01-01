@@ -203,6 +203,7 @@ interface SyncIdMap {
   goals: Record<string, string>;
   bills?: Record<string, string>;
   debts?: Record<string, string>;
+  emis?: Record<string, string>;
 }
 
 interface StoredUser extends AuthUser {
@@ -928,6 +929,61 @@ export const api = {
         }
       }
     }
+    return serializeTx(tx, db);
+  },
+
+  updateTransaction: async (
+    id: string,
+    data: {
+      amount?: number;
+      type?: TxType;
+      category_id?: string | null;
+      payment_method_id?: string;
+      to_payment_method_id?: string | null;
+      tx_date?: string;
+      notes?: string;
+    }
+  ): Promise<Transaction> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    const tx = db.transactions.find((t) => t.id === id && t.user_id === userId);
+    if (!tx) throw new Error('Transaction not found');
+
+    const oldSrc = db.accounts.find((a) => a.id === tx.payment_method_id && a.user_id === userId);
+    const oldDst = db.accounts.find((a) => a.id === tx.to_payment_method_id && a.user_id === userId);
+    if (tx.type === 'income' && oldSrc) oldSrc.balance -= tx.amount;
+    else if (tx.type === 'expense' && oldSrc) oldSrc.balance += tx.amount;
+    else if (tx.type === 'transfer') {
+      if (oldSrc) oldSrc.balance += tx.amount;
+      if (oldDst) oldDst.balance -= tx.amount;
+    }
+
+    const newType = data.type ?? tx.type;
+    const newAmt = data.amount !== undefined ? data.amount : tx.amount;
+    const newSrcId = data.payment_method_id ?? tx.payment_method_id;
+    const newDstId = data.to_payment_method_id !== undefined ? data.to_payment_method_id : tx.to_payment_method_id;
+    const newSrc = db.accounts.find((a) => a.id === newSrcId && a.user_id === userId);
+    const newDst = newDstId ? db.accounts.find((a) => a.id === newDstId && a.user_id === userId) : undefined;
+    if (!newSrc) throw new Error('Source account not found');
+    if (newType === 'transfer' && (!newDst || newDst.id === newSrc.id)) {
+      throw new Error('Select a different destination account');
+    }
+
+    if (newType === 'income') newSrc.balance += newAmt;
+    else if (newType === 'expense') newSrc.balance -= newAmt;
+    else if (newType === 'transfer' && newDst) {
+      newSrc.balance -= newAmt;
+      newDst.balance += newAmt;
+    }
+
+    tx.type = newType;
+    tx.amount = newAmt;
+    tx.payment_method_id = newSrc.id;
+    tx.to_payment_method_id = newType === 'transfer' ? newDstId ?? null : null;
+    tx.category_id = newType === 'transfer' ? null : data.category_id !== undefined ? data.category_id : tx.category_id;
+    if (data.tx_date !== undefined) tx.tx_date = data.tx_date;
+    if (data.notes !== undefined) tx.notes = data.notes;
+    await saveDB(db);
     return serializeTx(tx, db);
   },
 
@@ -2316,7 +2372,7 @@ export const api = {
     const now = new Date();
     const curMonth = now.getMonth() + 1;
     const curYear = now.getFullYear();
-    const [cloudAccs, cloudCats, cloudTxs, cloudInvs, cloudBudgets, cloudGoals, cloudBills] = await Promise.all([
+    const [cloudAccs, cloudCats, cloudTxs, cloudInvs, cloudBudgets, cloudGoals, cloudBills, cloudEmis] = await Promise.all([
       cloudReq<Account[]>('/accounts'),
       cloudReq<Category[]>('/categories'),
       cloudReq<Transaction[]>('/transactions'),
@@ -2324,6 +2380,7 @@ export const api = {
       cloudReq<Budget[]>(`/budgets?month=${curMonth}&year=${curYear}`),
       cloudReq<SavingsGoal[]>('/goals'),
       cloudReq<BillReminder[]>('/bills').catch(() => [] as BillReminder[]),
+      cloudReq<EmiItem[]>('/emis').catch(() => [] as EmiItem[]),
     ]);
 
     // 2. Map/Push Accounts
@@ -2616,6 +2673,54 @@ export const api = {
           last_paid_month: cb.is_paid_this_month ? new Date().toISOString().slice(0, 7) : null,
         });
         syncMap.bills[localId] = cb.id;
+        pulled++;
+      }
+    }
+
+    syncMap.emis = syncMap.emis || {};
+    db.emis = db.emis || [];
+    for (const emi of db.emis.filter((e) => e.user_id === userId)) {
+      let cid = syncMap.emis[emi.id];
+      if (!cid) {
+        const match = cloudEmis.find((ce) => ce.loan_name.trim().toLowerCase() === emi.loan_name.trim().toLowerCase());
+        if (match) {
+          cid = match.id;
+        } else {
+          const created = await cloudReq<EmiItem>('/emis', {
+            method: 'POST',
+            body: JSON.stringify({
+              loan_name: emi.loan_name,
+              monthly_amount: emi.monthly_amount,
+              months_total: emi.months_total,
+              months_paid: emi.months_paid,
+              next_due_date: emi.next_due_date,
+              payment_method_id: emi.payment_method_id ? syncMap.accounts[emi.payment_method_id] || null : null,
+              notes: emi.notes || undefined,
+            }),
+          });
+          cid = created.id;
+          pushed++;
+        }
+        syncMap.emis[emi.id] = cid;
+      }
+    }
+    const revEmis = reverseMap(syncMap.emis);
+    for (const ce of cloudEmis) {
+      if (!revEmis[ce.id]) {
+        const localId = uid();
+        db.emis.push({
+          id: localId,
+          user_id: userId,
+          loan_name: ce.loan_name,
+          monthly_amount: Number(ce.monthly_amount),
+          months_total: ce.months_total,
+          months_paid: ce.months_paid,
+          next_due_date: ce.next_due_date,
+          payment_method_id: ce.payment_method_id ? revAccs[ce.payment_method_id] || null : null,
+          notes: ce.notes ?? null,
+          created_at: ce.created_at,
+        });
+        syncMap.emis[localId] = ce.id;
         pulled++;
       }
     }

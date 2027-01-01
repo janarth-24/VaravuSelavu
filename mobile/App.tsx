@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -124,6 +125,7 @@ export default function App() {
   const [showCloudModal, setShowCloudModal] = useState(false);
   const [emis, setEmis] = useState<EmiItem[]>([]);
   const [showEmiModal, setShowEmiModal] = useState(false);
+  const [editTxTarget, setEditTxTarget] = useState<Transaction | null>(null);
   const syncingRef = useRef(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -298,6 +300,33 @@ export default function App() {
     return () => sub.remove();
   }, [user, cloudCfg, runSilentSync]);
 
+  // Android gesture / hardware back button navigation across tabs and modals
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showTxModal) { setShowTxModal(false); setEditTxTarget(null); return true; }
+      if (showAccModal) { setShowAccModal(false); setEditAccTarget(null); return true; }
+      if (showBudgetModal) { setShowBudgetModal(false); return true; }
+      if (showGoalModal) { setShowGoalModal(false); return true; }
+      if (goalContribTarget) { setGoalContribTarget(null); return true; }
+      if (tradeTarget) { setTradeTarget(null); return true; }
+      if (returnsTarget) { setReturnsTarget(null); return true; }
+      if (showCloudModal) { setShowCloudModal(false); return true; }
+      if (showPinModal) { setShowPinModal(false); return true; }
+      if (showBillModal) { setShowBillModal(false); return true; }
+      if (showEmiModal) { setShowEmiModal(false); return true; }
+      if (showRestoreModal) { setShowRestoreModal(false); return true; }
+      if (showCalendarModal) { setShowCalendarModal(false); return true; }
+      if (showGuideModal) { setShowGuideModal(false); return true; }
+      if (tab !== 'dashboard') { setTab('dashboard'); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    tab, showTxModal, showAccModal, showBudgetModal, showGoalModal,
+    goalContribTarget, tradeTarget, returnsTarget, showCloudModal,
+    showPinModal, showBillModal, showEmiModal, showRestoreModal, showCalendarModal, showGuideModal,
+  ]);
+
   useEffect(() => {
     if (!user || !cloudCfg || syncingRef.current) return;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
@@ -307,7 +336,7 @@ export default function App() {
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
-  }, [user, cloudCfg, transactions.length, accounts.length, investments.length, goals.length, bills.length, budgets.length, runSilentSync]);
+  }, [user, cloudCfg, transactions.length, accounts.length, investments.length, goals.length, bills.length, budgets.length, emis.length, runSilentSync]);
 
   // Schedule 9:00 AM reminders 1-day-before and on due-date for unpaid Bills & active EMIs
   useEffect(() => {
@@ -883,6 +912,10 @@ export default function App() {
                     <TxRow
                       key={tx.id}
                       tx={tx}
+                      onEdit={() => {
+                        setEditTxTarget(tx);
+                        setShowTxModal(true);
+                      }}
                       onDelete={() =>
                         Alert.alert('Delete Transaction', 'Reverse and delete this transaction?', [
                           { text: 'Cancel', style: 'cancel' },
@@ -1698,12 +1731,17 @@ export default function App() {
           accounts={accounts}
           categories={categories}
           defaultType={defaultTxType}
+          editTx={editTxTarget}
           onCategoryCreated={(cat) => setCategories((prev) => [...prev, cat])}
-          onClose={() => setShowTxModal(false)}
+          onClose={() => {
+            setShowTxModal(false);
+            setEditTxTarget(null);
+          }}
           onSaved={async () => {
             setShowTxModal(false);
+            setEditTxTarget(null);
             await loadAll();
-            showToast('Transaction saved');
+            showToast(editTxTarget ? 'Transaction updated' : 'Transaction saved');
           }}
         />
 
@@ -2880,7 +2918,7 @@ function MobileAuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUse
   );
 }
 
-function TxRow({ tx, onDelete }: { tx: Transaction; onDelete?: () => void }) {
+function TxRow({ tx, onEdit, onDelete }: { tx: Transaction; onEdit?: () => void; onDelete?: () => void }) {
   const colorStyle =
     tx.type === 'income' ? styles.incomeText : tx.type === 'expense' ? styles.expenseText : styles.transferText;
   const prefix = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '';
@@ -2903,10 +2941,19 @@ function TxRow({ tx, onDelete }: { tx: Transaction; onDelete?: () => void }) {
             {prefix}
             {fmtMoney(tx.amount)}
           </Text>
-          {onDelete && (
-            <Pressable style={styles.dangerBtn} onPress={onDelete}>
-              <Text style={styles.dangerBtnText}>Delete</Text>
-            </Pressable>
+          {(onEdit || onDelete) && (
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {onEdit && (
+                <Pressable style={styles.secondaryBtn} onPress={onEdit}>
+                  <Text style={styles.secondaryBtnText}>Edit</Text>
+                </Pressable>
+              )}
+              {onDelete && (
+                <Pressable style={styles.dangerBtn} onPress={onDelete}>
+                  <Text style={styles.dangerBtnText}>Delete</Text>
+                </Pressable>
+              )}
+            </View>
           )}
         </View>
       </View>
@@ -2919,6 +2966,7 @@ function AddTransactionModal({
   accounts,
   categories,
   defaultType = 'expense',
+  editTx = null,
   onCategoryCreated,
   onClose,
   onSaved,
@@ -2927,14 +2975,12 @@ function AddTransactionModal({
   accounts: Account[];
   categories: Category[];
   defaultType?: TxType;
+  editTx?: Transaction | null;
   onCategoryCreated: (cat: Category) => void;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [type, setType] = useState<TxType>(defaultType);
-  useEffect(() => {
-    setType(defaultType);
-  }, [defaultType, visible]);
   const [amount, setAmount] = useState('');
   const [accountId, setAccountId] = useState('');
   const [toAccountId, setToAccountId] = useState('');
@@ -2942,6 +2988,21 @@ function AddTransactionModal({
   const [notes, setNotes] = useState('');
   const [showNewCat, setShowNewCat] = useState(false);
   const [newCatName, setNewCatName] = useState('');
+
+  useEffect(() => {
+    if (editTx) {
+      setType(editTx.type);
+      setAmount(String(editTx.amount));
+      setAccountId(editTx.payment_method_id || accounts[0]?.id || '');
+      setToAccountId(editTx.to_payment_method_id || accounts[1]?.id || '');
+      setCategoryId(editTx.category_id || '');
+      setNotes(editTx.notes || '');
+    } else {
+      setType(defaultType);
+      setAmount('');
+      setNotes('');
+    }
+  }, [editTx, defaultType, visible, accounts]);
 
   useEffect(() => {
     if (accounts.length > 0 && !accountId) setAccountId(accounts[0].id);
@@ -2969,15 +3030,26 @@ function AddTransactionModal({
 
   async function save() {
     if (!amount || Number(amount) <= 0 || !accountId) return;
-    await api.createTransaction({
-      amount: Number(amount),
-      type,
-      category_id: type === 'transfer' ? null : categoryId || null,
-      payment_method_id: accountId,
-      to_payment_method_id: type === 'transfer' ? toAccountId : null,
-      tx_date: new Date().toISOString(),
-      notes: notes || undefined,
-    });
+    if (editTx) {
+      await api.updateTransaction(editTx.id, {
+        amount: Number(amount),
+        type,
+        category_id: type === 'transfer' ? null : categoryId || null,
+        payment_method_id: accountId,
+        to_payment_method_id: type === 'transfer' ? toAccountId : null,
+        notes: notes || undefined,
+      });
+    } else {
+      await api.createTransaction({
+        amount: Number(amount),
+        type,
+        category_id: type === 'transfer' ? null : categoryId || null,
+        payment_method_id: accountId,
+        to_payment_method_id: type === 'transfer' ? toAccountId : null,
+        tx_date: new Date().toISOString(),
+        notes: notes || undefined,
+      });
+    }
     setAmount('');
     setNotes('');
     await onSaved();
@@ -2987,7 +3059,7 @@ function AddTransactionModal({
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalBox}>
-          <Text style={styles.sectionTitle}>New Transaction</Text>
+          <Text style={styles.sectionTitle}>{editTx ? 'Edit Transaction' : 'New Transaction'}</Text>
           <View style={styles.pillRow}>
             {(['expense', 'income', 'transfer'] as const).map((t) => (
               <Pressable key={t} style={[styles.pill, type === t && styles.pillActive]} onPress={() => setType(t)}>
@@ -3783,7 +3855,7 @@ function AddEmiModal({
   const [accId, setAccId] = useState(accounts[0]?.id || '');
 
   return (
-    <Modal visible animationType="slide" transparent>
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
         <View style={styles.modalBox}>
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
