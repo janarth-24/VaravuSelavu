@@ -217,7 +217,24 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setDashboard(null);
+      setAccounts([]);
+      setCategories([]);
+      setTransactions([]);
+      setInvestments([]);
+      setBudgets([]);
+      setGoals([]);
+      setBills([]);
+      setDebts([]);
+      setEmis([]);
+      setAutoIncomes([]);
+      setAutoLogs([]);
+      setCloudCfg(null);
+      setTab('dashboard');
+      setError(null);
+      return;
+    }
     (async () => {
       try {
         const logs = await api.runDailyAutomations();

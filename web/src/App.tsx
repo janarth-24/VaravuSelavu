@@ -231,7 +231,22 @@ export default function App() {
   }, [user, period, txPeriod, txStartDate, txEndDate, txSearch, budgetMonth, budgetYear]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setDashboard(null);
+      setAccounts([]);
+      setCategories([]);
+      setTransactions([]);
+      setInvestments([]);
+      setInvestmentTxs([]);
+      setBudgets([]);
+      setBills([]);
+      setGoals([]);
+      setDebts([]);
+      setEmis([]);
+      setPage('dashboard');
+      setError(null);
+      return;
+    }
     loadAll();
     const onVisible = () => {
       if (document.visibilityState === 'visible') loadAll();

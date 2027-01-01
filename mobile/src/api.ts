@@ -588,6 +588,7 @@ export const api = {
     currentUserId = null;
     await AsyncStorage.setItem(SIGNED_OUT_KEY, '1');
     await AsyncStorage.removeItem(SESSION_KEY);
+    await AsyncStorage.removeItem(CLOUD_CFG_KEY);
   },
 
   deleteMyUserAccount: async (): Promise<void> => {
