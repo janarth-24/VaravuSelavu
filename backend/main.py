@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from database import Base, async_session_maker, engine
-from routers import accounts, auth, bills, budgets, categories, dashboard, debts, goals, investments, savings_hub, transactions
+from routers import accounts, auth, bills, budgets, categories, dashboard, debts, emis, goals, investments, savings_hub, transactions
 from seed import ensure_seed_data
 
 logger = logging.getLogger("uvicorn.error")
@@ -40,6 +40,7 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_debt_user ON debts (user_id)"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_sc_user ON savings_challenges (user_id)"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_habit_user ON financial_habits (user_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_emi_user ON emis (user_id)"))
         async with async_session_maker() as session:
             await ensure_seed_data(session)
         logger.info("Successfully connected to the database and verified seed data")
@@ -111,6 +112,7 @@ app.include_router(budgets.router)
 app.include_router(bills.router)
 app.include_router(goals.router)
 app.include_router(debts.router)
+app.include_router(emis.router)
 app.include_router(savings_hub.router)
 app.include_router(investments.router)
 

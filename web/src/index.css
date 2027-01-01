@@ -467,3 +467,18 @@ tr:last-child td { border-bottom: none; }
   .modal { padding: 16px; border-radius: 16px; max-height: 92vh; }
   th, td { padding: 10px 8px; font-size: 0.8rem; }
 }
+
+#print-report { display: none; }
+
+@media print {
+  body { background: #fff !important; color: #111827 !important; }
+  .app-shell, .modal-backdrop { display: none !important; }
+  #print-report {
+    display: block !important;
+    padding: 24px;
+    font-family: 'Inter', sans-serif;
+    color: #111827;
+  }
+  #print-report table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  #print-report th, #print-report td { border-bottom: 1px solid #d1d5db; padding: 8px 6px; text-align: left; color: #111827; }
+}

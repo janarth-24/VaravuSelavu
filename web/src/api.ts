@@ -12,6 +12,7 @@ import type {
   ChallengeType,
   DashboardSummary,
   Debt,
+  EmiItem,
   FinancialHabit,
   Investment,
   InvestmentAction,
@@ -93,6 +94,11 @@ export const api = {
     return res;
   },
   logout: () => clearAuth(),
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password, new_password }),
+    }),
   deleteMyUserAccount: () => request<void>('/auth/me', { method: 'DELETE' }),
   getDashboard: (period: Period = 'month', month?: number, year?: number) => {
     const params = new URLSearchParams();
@@ -228,6 +234,21 @@ export const api = {
   settleDebt: (id: string, data: { amount: number; payment_method_id?: string | null }) =>
     request<Debt>(`/debts/${id}/settle`, { method: 'POST', body: JSON.stringify(data) }),
   deleteDebt: (id: string) => request<void>(`/debts/${id}`, { method: 'DELETE' }),
+
+  // --- EMI Tracker ---
+  listEmis: () => request<EmiItem[]>('/emis'),
+  createEmi: (data: {
+    loan_name: string;
+    monthly_amount: number;
+    months_total: number;
+    months_paid?: number;
+    next_due_date: string;
+    payment_method_id?: string | null;
+    notes?: string;
+  }) => request<EmiItem>('/emis', { method: 'POST', body: JSON.stringify(data) }),
+  payEmi: (id: string, payment_method_id?: string | null) =>
+    request<EmiItem>(`/emis/${id}/pay`, { method: 'POST', body: JSON.stringify({ payment_method_id }) }),
+  deleteEmi: (id: string) => request<void>(`/emis/${id}`, { method: 'DELETE' }),
 
   // --- Smart Savings Hub ---
   getSavingsSummary: (period: Period = 'month') =>

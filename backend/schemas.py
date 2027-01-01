@@ -30,6 +30,11 @@ class TokenOut(BaseModel):
     user: UserOut
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=4, max_length=128)
+
+
 # --- Categories ---
 class CategoryBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=50)
@@ -256,6 +261,34 @@ class BillReminderCreate(BaseModel):
     due_day: int = Field(..., ge=1, le=31)
     category_id: Optional[UUID] = None
     payment_method_id: Optional[UUID] = None
+
+
+# --- EMI Tracker ---
+class EmiCreate(BaseModel):
+    loan_name: str = Field(..., min_length=1, max_length=120)
+    monthly_amount: Decimal = Field(..., gt=0)
+    months_total: int = Field(..., ge=1, le=600)
+    months_paid: int = Field(default=0, ge=0, le=600)
+    next_due_date: str = Field(..., min_length=10, max_length=10)
+    payment_method_id: Optional[UUID] = None
+    notes: Optional[str] = None
+
+
+class EmiPayRequest(BaseModel):
+    payment_method_id: Optional[UUID] = None
+
+
+class EmiOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    loan_name: str
+    monthly_amount: Decimal
+    months_total: int
+    months_paid: int
+    next_due_date: str
+    payment_method_id: Optional[UUID] = None
+    notes: Optional[str] = None
+    created_at: datetime
 
 
 class BillReminderOut(BaseModel):

@@ -13,6 +13,7 @@ import type {
   ChallengeType,
   DashboardSummary,
   Debt,
+  EmiItem,
   FinancialHabit,
   Investment,
   InvestmentAction,
@@ -258,6 +259,19 @@ interface StoredDebt {
   created_at: string;
 }
 
+interface StoredEmi {
+  id: string;
+  user_id: string;
+  loan_name: string;
+  monthly_amount: number;
+  months_total: number;
+  months_paid: number;
+  next_due_date: string;
+  payment_method_id?: string | null;
+  notes?: string | null;
+  created_at: string;
+}
+
 interface StoredCategory {
   id: string;
   user_id: string;
@@ -309,6 +323,7 @@ interface OfflineDB {
   goals: StoredGoal[];
   bills: StoredBill[];
   debts?: StoredDebt[];
+  emis?: StoredEmi[];
 }
 
 const DEFAULT_CATEGORIES: { name: string; type: 'income' | 'expense' }[] = [
@@ -602,6 +617,9 @@ export const api = {
       db.goals = db.goals.filter((g) => g.user_id !== uid);
       if (db.debts) {
         db.debts = db.debts.filter((d) => d.user_id !== uid);
+      }
+      if (db.emis) {
+        db.emis = db.emis.filter((e) => e.user_id !== uid);
       }
       await saveDB(db);
 
@@ -1442,6 +1460,115 @@ export const api = {
       notes: debt.notes ?? null,
       created_at: debt.created_at,
     };
+  },
+
+  listEmis: async (): Promise<EmiItem[]> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    return (db.emis || [])
+      .filter((e) => e.user_id === userId)
+      .sort((a, b) => a.next_due_date.localeCompare(b.next_due_date))
+      .map((e) => ({
+        id: e.id,
+        loan_name: e.loan_name,
+        monthly_amount: e.monthly_amount.toFixed(2),
+        months_total: e.months_total,
+        months_paid: e.months_paid,
+        next_due_date: e.next_due_date,
+        payment_method_id: e.payment_method_id ?? null,
+        notes: e.notes ?? null,
+        created_at: e.created_at,
+      }));
+  },
+
+  createEmi: async (data: {
+    loan_name: string;
+    monthly_amount: number;
+    months_total: number;
+    months_paid?: number;
+    next_due_date: string;
+    payment_method_id?: string | null;
+    notes?: string;
+  }): Promise<EmiItem> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.emis = db.emis || [];
+    const emi: StoredEmi = {
+      id: uid(),
+      user_id: userId,
+      loan_name: data.loan_name.trim(),
+      monthly_amount: data.monthly_amount,
+      months_total: data.months_total,
+      months_paid: data.months_paid || 0,
+      next_due_date: data.next_due_date,
+      payment_method_id: data.payment_method_id ?? null,
+      notes: data.notes ?? null,
+      created_at: new Date().toISOString(),
+    };
+    db.emis.push(emi);
+    await saveDB(db);
+    return {
+      id: emi.id,
+      loan_name: emi.loan_name,
+      monthly_amount: emi.monthly_amount.toFixed(2),
+      months_total: emi.months_total,
+      months_paid: emi.months_paid,
+      next_due_date: emi.next_due_date,
+      payment_method_id: emi.payment_method_id ?? null,
+      notes: emi.notes ?? null,
+      created_at: emi.created_at,
+    };
+  },
+
+  payEmi: async (id: string, payment_method_id?: string | null): Promise<EmiItem> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.emis = db.emis || [];
+    const emi = db.emis.find((e) => e.id === id && e.user_id === userId);
+    if (!emi) throw new Error('EMI not found');
+    if (emi.months_paid >= emi.months_total) throw new Error('EMI already completed');
+
+    const accId = payment_method_id || emi.payment_method_id || db.accounts.find((a) => a.user_id === userId)?.id;
+    const acc = accId ? db.accounts.find((a) => a.id === accId && a.user_id === userId) : undefined;
+    if (acc) {
+      acc.balance -= emi.monthly_amount;
+      const billCat = db.categories.find((c) => c.user_id === userId && c.type === 'expense' && /bill/i.test(c.name));
+      db.transactions.push({
+        id: uid(),
+        user_id: userId,
+        amount: emi.monthly_amount,
+        type: 'expense',
+        category_id: billCat?.id ?? null,
+        payment_method_id: acc.id,
+        tx_date: new Date().toISOString(),
+        notes: `${emi.loan_name} EMI (${emi.months_paid + 1}/${emi.months_total})`,
+      });
+    }
+    emi.months_paid += 1;
+    if (emi.months_paid < emi.months_total) {
+      const dt = new Date(`${emi.next_due_date}T12:00:00`);
+      const next = new Date(dt.getFullYear(), dt.getMonth() + 1, Math.min(dt.getDate(), new Date(dt.getFullYear(), dt.getMonth() + 2, 0).getDate()), 12);
+      emi.next_due_date = next.toISOString().slice(0, 10);
+    }
+    await saveDB(db);
+    return {
+      id: emi.id,
+      loan_name: emi.loan_name,
+      monthly_amount: emi.monthly_amount.toFixed(2),
+      months_total: emi.months_total,
+      months_paid: emi.months_paid,
+      next_due_date: emi.next_due_date,
+      payment_method_id: emi.payment_method_id ?? null,
+      notes: emi.notes ?? null,
+      created_at: emi.created_at,
+    };
+  },
+
+  deleteEmi: async (id: string): Promise<void> => {
+    const userId = requireUserId();
+    const db = await loadDB();
+    db.emis = (db.emis || []).filter((e) => !(e.id === id && e.user_id === userId));
+    await saveDB(db);
   },
 
   settleDebt: async (id: string, data: { amount: number; payment_method_id?: string | null }): Promise<Debt> => {

@@ -6,7 +6,7 @@ from auth import create_access_token, get_current_user, hash_password, verify_pa
 from cache import cache_invalidate_prefix
 from database import get_db
 from models import User
-from schemas import TokenOut, UserLogin, UserOut, UserRegister
+from schemas import PasswordChangeRequest, TokenOut, UserLogin, UserOut, UserRegister
 from seed import seed_user_defaults
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
@@ -49,6 +49,18 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)):
     return UserOut.model_validate(user)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(
+    payload: PasswordChangeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not user.password_hash or not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user.password_hash = hash_password(payload.new_password)
+    await db.commit()
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

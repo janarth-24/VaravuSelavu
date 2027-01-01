@@ -210,3 +210,15 @@ export interface SmartSavingsSummary {
   };
   recent_records: SavingsRecord[];
 }
+
+export interface EmiItem {
+  id: string;
+  loan_name: string;
+  monthly_amount: string;
+  months_total: number;
+  months_paid: number;
+  next_due_date: string;
+  payment_method_id?: string | null;
+  notes?: string | null;
+  created_at: string;
+}

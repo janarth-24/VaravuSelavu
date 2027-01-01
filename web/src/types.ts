@@ -238,3 +238,15 @@ export interface ParseTextResult {
   payment_method_name?: string | null;
   notes: string;
 }
+
+export interface EmiItem {
+  id: string;
+  loan_name: string;
+  monthly_amount: string;
+  months_total: number;
+  months_paid: number;
+  next_due_date: string;
+  payment_method_id?: string | null;
+  notes?: string | null;
+  created_at: string;
+}

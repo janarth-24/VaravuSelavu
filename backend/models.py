@@ -27,6 +27,7 @@ class User(Base):
     savings_challenges = relationship("SavingsChallenge", back_populates="user", cascade="all, delete-orphan")
     savings_records = relationship("SavingsRecord", back_populates="user", cascade="all, delete-orphan")
     financial_habits = relationship("FinancialHabit", back_populates="user", cascade="all, delete-orphan")
+    emis = relationship("EmiTracker", back_populates="user", cascade="all, delete-orphan")
 
 
 class Category(Base):
@@ -272,3 +273,21 @@ class HabitLog(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     habit = relationship("FinancialHabit", back_populates="logs")
+
+
+class EmiTracker(Base):
+    __tablename__ = "emis"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    loan_name = Column(String(120), nullable=False)
+    monthly_amount = Column(Numeric(12, 2), nullable=False)
+    months_total = Column(Integer, nullable=False)
+    months_paid = Column(Integer, nullable=False, default=0)
+    next_due_date = Column(String(10), nullable=False)  # YYYY-MM-DD
+    payment_method_id = Column(UUID(as_uuid=True), ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="emis")
+    payment_method = relationship("PaymentMethod")

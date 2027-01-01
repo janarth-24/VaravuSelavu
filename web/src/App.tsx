@@ -35,6 +35,7 @@ import type {
   Category,
   DashboardSummary,
   Debt,
+  EmiItem,
   Investment,
   InvestmentAction,
   InvestmentTx,
@@ -132,6 +133,13 @@ export default function App() {
   const [dismissedSipPrompt, setDismissedSipPrompt] = useState(false);
   const [sipMap, setSipMap] = useState<Record<string, WebSipMeta>>(() => getWebSipMap());
   const [debts, setDebts] = useState<Debt[]>([]);
+  const [emis, setEmis] = useState<EmiItem[]>([]);
+  const [showEmiModal, setShowEmiModal] = useState(false);
+  const [showChangePwModal, setShowChangePwModal] = useState(false);
+  const [budgetAlertPct, setBudgetAlertPct] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('vs_budget_alert_pct_v1') || '80');
+    return Number.isFinite(raw) && raw >= 10 && raw <= 100 ? raw : 80;
+  });
   const [hideBalances, setHideBalances] = useState(false);
   const [quickText, setQuickText] = useState('');
   const [quickBusy, setQuickBusy] = useState(false);
@@ -179,7 +187,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [dash, accs, cats, txs, invs, invTxs, bdgs, bls, gls, dbts] = await Promise.all([
+      const [dash, accs, cats, txs, invs, invTxs, bdgs, bls, gls, dbts, emiList] = await Promise.all([
         api.getDashboard(period, budgetMonth, budgetYear),
         api.listAccounts(),
         api.listCategories(),
@@ -195,6 +203,7 @@ export default function App() {
         api.listBills(),
         api.listGoals(),
         api.listDebts().catch(() => [] as Debt[]),
+        api.listEmis().catch(() => [] as EmiItem[]),
       ]);
       setDashboard(dash);
       setAccounts(accs);
@@ -206,6 +215,7 @@ export default function App() {
       setBills(bls);
       setGoals(gls);
       setDebts(dbts);
+      setEmis(emiList);
     } catch (e: unknown) {
       if (!getStoredToken()) {
         setUser(null);
@@ -251,8 +261,15 @@ export default function App() {
   const filteredTransactions =
     txFilter === 'all' ? transactions : transactions.filter((t) => t.type === txFilter);
 
+  const budgetWarnings = budgets.filter((b) => {
+    const lim = Number(b.limit_amount);
+    const spent = Number(b.spent_amount);
+    return lim > 0 && (spent / lim) * 100 >= budgetAlertPct;
+  });
+
   return (
-    <div className="app-shell">
+    <>
+      <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
           <img
@@ -322,7 +339,14 @@ export default function App() {
           >
             <LogOut size={14} /> Sign Out
           </button>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ flex: 1, fontSize: '0.74rem' }}
+              onClick={() => setShowChangePwModal(true)}
+            >
+              Change Password
+            </button>
             <button
               className="btn btn-secondary btn-sm"
               style={{ flex: 1, fontSize: '0.74rem' }}
@@ -330,14 +354,14 @@ export default function App() {
             >
               Privacy Policy
             </button>
-            <button
-              className="btn btn-danger btn-sm"
-              style={{ flex: 1, fontSize: '0.74rem' }}
-              onClick={() => setShowDeleteAccountModal(true)}
-            >
-              Delete Account
-            </button>
           </div>
+          <button
+            className="btn btn-danger btn-sm"
+            style={{ width: '100%', fontSize: '0.74rem' }}
+            onClick={() => setShowDeleteAccountModal(true)}
+          >
+            Delete Account
+          </button>
         </div>
       </aside>
 
@@ -448,7 +472,8 @@ export default function App() {
 
                 {(accounts.some((a) => a.type !== 'card' && Number(a.balance) < 1000) ||
                   debts.some((d) => Number(d.remaining_amount) > 0 && d.due_date && (new Date(d.due_date).getTime() - Date.now()) / 86400000 <= 3) ||
-                  investments.some((i) => i.asset_type === 'fd' && i.maturity_date && (new Date(i.maturity_date).getTime() - Date.now()) / 86400000 <= 3)) && (
+                  investments.some((i) => i.asset_type === 'fd' && i.maturity_date && (new Date(i.maturity_date).getTime() - Date.now()) / 86400000 <= 3) ||
+                  budgetWarnings.length > 0) && (
                   <div
                     className="card"
                     style={{
@@ -458,8 +483,12 @@ export default function App() {
                       fontSize: '0.86rem',
                     }}
                   >
-                    <strong style={{ color: '#b45309' }}>Smart Alerts:</strong>{' '}
+                    <strong style={{ color: '#fbbf24' }}>Smart Alerts:</strong>{' '}
                     {[
+                      ...budgetWarnings.map((b) => {
+                        const pct = Math.round((Number(b.spent_amount) / Number(b.limit_amount)) * 100);
+                        return `Budget ${b.category_name}: ${pct}% used`;
+                      }),
                       ...accounts
                         .filter((a) => a.type !== 'card' && Number(a.balance) < 1000)
                         .map((a) => `${a.name} low (${fmtMoney(a.balance)})`),
@@ -689,7 +718,10 @@ export default function App() {
                 <h2 className="page-title">Transactions</h2>
                 <p className="page-subtitle">Track income, expenses, and transfers between accounts</p>
               </div>
-              <div style={{ display: 'flex', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button className="btn btn-secondary" onClick={() => window.print()}>
+                  <Download size={16} /> Export PDF
+                </button>
                 <button
                   className="btn btn-secondary"
                   onClick={() =>
@@ -804,7 +836,10 @@ export default function App() {
                 <h2 className="page-title">Investments &amp; Portfolio</h2>
                 <p className="page-subtitle">Track stocks, mutual funds, ETFs, crypto, gold &amp; fixed deposits</p>
               </div>
-              <div style={{ display: 'flex', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button className="btn btn-secondary" onClick={() => window.print()}>
+                  <Download size={16} /> Export PDF
+                </button>
                 <button
                   className="btn btn-secondary"
                   onClick={() =>
@@ -1218,7 +1253,25 @@ export default function App() {
                   Monthly limits &amp; due bills for {budgetMonth}/{budgetYear}
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <label style={{ fontSize: '0.82rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  Alert at %
+                  <input
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={budgetAlertPct}
+                    onChange={(e) => {
+                      const val = Math.min(100, Math.max(10, Number(e.target.value) || 80));
+                      setBudgetAlertPct(val);
+                      localStorage.setItem('vs_budget_alert_pct_v1', String(val));
+                    }}
+                    style={{ width: 64, padding: '6px 8px', borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--border)' }}
+                  />
+                </label>
+                <button className="btn btn-secondary" onClick={() => setShowEmiModal(true)}>
+                  <Plus size={16} /> Add EMI
+                </button>
                 <button className="btn btn-secondary" onClick={() => setShowGoalModal(true)}>
                   <Plus size={16} /> New Goal
                 </button>
@@ -1235,6 +1288,67 @@ export default function App() {
               transactions={transactions}
               onAddTransaction={() => setShowTxModal(true)}
             />
+
+            <div className="card" style={{ marginBottom: 20 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h3 style={{ fontSize: '1.05rem' }}>EMI Tracker</h3>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowEmiModal(true)}>
+                  <Plus size={14} /> Add EMI
+                </button>
+              </div>
+              {emis.length === 0 ? (
+                <p className="page-subtitle">No EMIs yet. Add a loan EMI to track monthly installments &amp; remaining tenure.</p>
+              ) : (
+                <div className="grid-2" style={{ marginBottom: 0 }}>
+                  {emis.map((emi) => {
+                    const left = Math.max(0, emi.months_total - emi.months_paid);
+                    const pct = emi.months_total > 0 ? Math.min(100, Math.round((emi.months_paid / emi.months_total) * 100)) : 0;
+                    const remAmt = left * Number(emi.monthly_amount);
+                    return (
+                      <div key={emi.id} className="card" style={{ background: 'var(--bg)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <div>
+                            <strong>{emi.loan_name}</strong>
+                            <div className="page-subtitle">
+                              {fmtMoney(emi.monthly_amount)}/mo · {emi.months_paid}/{emi.months_total} paid · {fmtMoney(remAmt)} left
+                            </div>
+                            <div className="page-subtitle">
+                              {left > 0 ? `Next due: ${emi.next_due_date}` : 'Completed'}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {left > 0 && (
+                              <button
+                                className="btn btn-primary btn-sm"
+                                onClick={async () => {
+                                  await api.payEmi(emi.id, emi.payment_method_id || accounts[0]?.id || null);
+                                  await loadAll();
+                                  showToast(`Paid ${emi.loan_name} EMI`);
+                                }}
+                              >
+                                Pay EMI
+                              </button>
+                            )}
+                            <button
+                              className="btn btn-danger"
+                              onClick={async () => {
+                                await api.deleteEmi(emi.id);
+                                await loadAll();
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="progress-track">
+                          <div className="progress-fill" style={{ width: `${pct}%`, background: 'var(--income)' }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div className="card" style={{ marginBottom: 20 }}>
               <h3 style={{ marginBottom: 12, fontSize: '1.05rem' }}>Savings Goals</h3>
@@ -1283,6 +1397,67 @@ export default function App() {
               transactions={transactions}
               onAddTransaction={() => setShowTxModal(true)}
             />
+
+            <div className="card" style={{ marginBottom: 20 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h3 style={{ fontSize: '1.05rem' }}>EMI Tracker</h3>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowEmiModal(true)}>
+                  <Plus size={14} /> Add EMI
+                </button>
+              </div>
+              {emis.length === 0 ? (
+                <p className="page-subtitle">No EMIs yet. Add a loan EMI to track monthly installments &amp; remaining tenure.</p>
+              ) : (
+                <div className="grid-2" style={{ marginBottom: 0 }}>
+                  {emis.map((emi) => {
+                    const left = Math.max(0, emi.months_total - emi.months_paid);
+                    const pct = emi.months_total > 0 ? Math.min(100, Math.round((emi.months_paid / emi.months_total) * 100)) : 0;
+                    const remAmt = left * Number(emi.monthly_amount);
+                    return (
+                      <div key={emi.id} className="card" style={{ background: 'var(--bg)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <div>
+                            <strong>{emi.loan_name}</strong>
+                            <div className="page-subtitle">
+                              {fmtMoney(emi.monthly_amount)}/mo · {emi.months_paid}/{emi.months_total} paid · {fmtMoney(remAmt)} left
+                            </div>
+                            <div className="page-subtitle">
+                              {left > 0 ? `Next due: ${emi.next_due_date}` : 'Completed'}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {left > 0 && (
+                              <button
+                                className="btn btn-primary btn-sm"
+                                onClick={async () => {
+                                  await api.payEmi(emi.id, emi.payment_method_id || accounts[0]?.id || null);
+                                  await loadAll();
+                                  showToast(`Paid ${emi.loan_name} EMI`);
+                                }}
+                              >
+                                Pay EMI
+                              </button>
+                            )}
+                            <button
+                              className="btn btn-danger"
+                              onClick={async () => {
+                                await api.deleteEmi(emi.id);
+                                await loadAll();
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="progress-track">
+                          <div className="progress-fill" style={{ width: `${pct}%`, background: 'var(--income)' }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div className="card" style={{ marginBottom: 20 }}>
               <h3 style={{ marginBottom: 12, fontSize: '1.05rem' }}>Monthly Bill Reminders</h3>
@@ -1496,6 +1671,28 @@ export default function App() {
         />
       )}
 
+      {showEmiModal && (
+        <AddEmiModal
+          accounts={accounts}
+          onClose={() => setShowEmiModal(false)}
+          onSaved={async () => {
+            setShowEmiModal(false);
+            await loadAll();
+            showToast('EMI added');
+          }}
+        />
+      )}
+
+      {showChangePwModal && (
+        <ChangePasswordModal
+          onClose={() => setShowChangePwModal(false)}
+          onSaved={() => {
+            setShowChangePwModal(false);
+            showToast('Password updated');
+          }}
+        />
+      )}
+
       {showGuideModal && (
         <AppGuideModal
           onClose={() => {
@@ -1660,6 +1857,45 @@ export default function App() {
         />
       )}
     </div>
+
+      <div id="print-report">
+        <h2>VaravuSelavu Financial Statement</h2>
+        <p>
+          Account: {user.full_name || user.email} · Generated: {new Date().toLocaleDateString('en-IN')}
+        </p>
+        {dashboard && (
+          <p>
+            <strong>Net Worth:</strong> {fmtMoney(dashboard.net_worth)} |{' '}
+            <strong>Income:</strong> {fmtMoney(dashboard.monthly_income)} |{' '}
+            <strong>Expenses:</strong> {fmtMoney(dashboard.monthly_expense)} |{' '}
+            <strong>Net:</strong> {fmtMoney(dashboard.monthly_net)}
+          </p>
+        )}
+        <h3>Transactions ({filteredTransactions.length})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Type</th>
+              <th>Category</th>
+              <th>Notes</th>
+              <th>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredTransactions.slice(0, 200).map((t) => (
+              <tr key={t.id}>
+                <td>{new Date(t.tx_date).toLocaleDateString('en-IN')}</td>
+                <td>{t.type}</td>
+                <td>{t.category_name || '—'}</td>
+                <td>{t.notes || '—'}</td>
+                <td>{t.type === 'income' ? '+' : '-'}{fmtMoney(t.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -1862,6 +2098,19 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUser) => 
           <button className="btn btn-primary" disabled={submitting} style={{ marginTop: 4 }}>
             {submitting ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
+          {mode === 'login' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                setErr(
+                  'To change your password while signed in, use "Change Password" in the sidebar. If locked out, contact support with your registered email.'
+                )
+              }
+            >
+              Forgot password?
+            </button>
+          )}
         </form>
       </div>
     </div>
@@ -3435,6 +3684,143 @@ function DeleteAccountModal({
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+function AddEmiModal({
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [loanName, setLoanName] = useState('');
+  const [monthlyAmount, setMonthlyAmount] = useState('');
+  const [monthsTotal, setMonthsTotal] = useState('12');
+  const [monthsPaid, setMonthsPaid] = useState('0');
+  const [nextDueDate, setNextDueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [accountId, setAccountId] = useState(accounts[0]?.id || '');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setBusy(true);
+    try {
+      await api.createEmi({
+        loan_name: loanName.trim(),
+        monthly_amount: Number(monthlyAmount),
+        months_total: Number(monthsTotal),
+        months_paid: Number(monthsPaid) || 0,
+        next_due_date: nextDueDate,
+        payment_method_id: accountId || null,
+      });
+      await onSaved();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Failed to save EMI');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>Add Loan EMI</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}><X size={15} /></button>
+        </div>
+        {err && <div className="alert-error">{err}</div>}
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="field">
+            <label>Loan Name</label>
+            <input required value={loanName} onChange={(e) => setLoanName(e.target.value)} placeholder="Home Loan / Bike EMI" />
+          </div>
+          <div className="form-grid">
+            <div className="field">
+              <label>Monthly EMI (₹)</label>
+              <input type="number" step="0.01" min="1" required value={monthlyAmount} onChange={(e) => setMonthlyAmount(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Total Months</label>
+              <input type="number" min="1" max="600" required value={monthsTotal} onChange={(e) => setMonthsTotal(e.target.value)} />
+            </div>
+          </div>
+          <div className="form-grid">
+            <div className="field">
+              <label>Months Already Paid</label>
+              <input type="number" min="0" max="600" value={monthsPaid} onChange={(e) => setMonthsPaid(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Next Due Date</label>
+              <input type="date" required value={nextDueDate} onChange={(e) => setNextDueDate(e.target.value)} />
+            </div>
+          </div>
+          {accounts.length > 0 && (
+            <div className="field">
+              <label>Payment Account</label>
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+            <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving...' : 'Save EMI'}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ChangePasswordModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [curPw, setCurPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setBusy(true);
+    try {
+      await api.changePassword(curPw, newPw);
+      onSaved();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Failed to change password');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>Change Password</h3>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}><X size={15} /></button>
+        </div>
+        {err && <div className="alert-error">{err}</div>}
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="field">
+            <label>Current Password</label>
+            <input type="password" required value={curPw} onChange={(e) => setCurPw(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>New Password (min 4 characters)</label>
+            <input type="password" required minLength={4} value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+          </div>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+            <button className="btn btn-primary" disabled={busy}>{busy ? 'Updating...' : 'Update Password'}</button>
+          </div>
+        </form>
       </div>
     </div>
   );

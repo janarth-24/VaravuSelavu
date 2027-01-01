@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
+import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -33,6 +34,7 @@ import type {
   Category,
   DashboardSummary,
   Debt,
+  EmiItem,
   Investment,
   InvestmentAction,
   Period,
@@ -117,6 +119,8 @@ export default function App() {
   const [cloudCfg, setCloudCfg] = useState<CloudSyncConfig | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [showCloudModal, setShowCloudModal] = useState(false);
+  const [emis, setEmis] = useState<EmiItem[]>([]);
+  const [showEmiModal, setShowEmiModal] = useState(false);
 
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -127,7 +131,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [dash, accs, cats, txs, invs, bdgs, gls, bls, dbts, aIncs, aBills, aSips] = await Promise.all([
+      const [dash, accs, cats, txs, invs, bdgs, gls, bls, dbts, aIncs, aBills, aSips, emiList] = await Promise.all([
         api.getDashboard(period),
         api.listAccounts(),
         api.listCategories(),
@@ -145,6 +149,7 @@ export default function App() {
         api.listAutoIncomes(),
         api.getAutoBillIds(),
         api.getAutoSipIds(),
+        api.listEmis(),
       ]);
       setDashboard(dash);
       setAccounts(accs);
@@ -158,6 +163,7 @@ export default function App() {
       setAutoIncomes(aIncs);
       setAutoBillIds(aBills);
       setAutoSipIds(aSips);
+      setEmis(emiList);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unable to load offline data');
     } finally {
@@ -262,6 +268,58 @@ export default function App() {
       }
     })();
   }, [user, loadAll]);
+
+  // Schedule 9:00 AM reminders 1-day-before and on due-date for unpaid Bills & active EMIs
+  useEffect(() => {
+    if (!user || !dailyAlertOn) return;
+    (async () => {
+      try {
+        const perm = await Notifications.getPermissionsAsync();
+        if (perm.status !== 'granted') return;
+        const nowMs = Date.now();
+        const items: { key: string; title: string; dueStr: string; amount: string }[] = [];
+        for (const b of bills) {
+          if (b.is_paid_this_month) continue;
+          const dueStr =
+            b.next_due_date ||
+            `${year}-${String(month).padStart(2, '0')}-${String(Math.min(b.due_day, 28)).padStart(2, '0')}`;
+          items.push({ key: `bill-${b.id}`, title: b.title, dueStr, amount: b.amount });
+        }
+        for (const e of emis) {
+          if (e.months_paid >= e.months_total) continue;
+          items.push({ key: `emi-${e.id}`, title: `${e.loan_name} EMI`, dueStr: e.next_due_date, amount: e.monthly_amount });
+        }
+        const existing = await Notifications.getAllScheduledNotificationsAsync();
+        const existingTags = new Set(existing.map((n) => String((n.content.data as Record<string, unknown> | undefined)?.vsTag || '')));
+        for (const it of items) {
+          for (const [daysBefore, label] of [
+            [1, 'tomorrow'],
+            [0, 'today'],
+          ] as const) {
+            const tag = `${it.key}-${it.dueStr}-${daysBefore}`;
+            if (existingTags.has(tag)) continue;
+            const fire = new Date(`${it.dueStr}T09:00:00`);
+            fire.setDate(fire.getDate() - daysBefore);
+            if (fire.getTime() > nowMs) {
+              await Notifications.scheduleNotificationAsync({
+                content: {
+                  title: `VaravuSelavu Reminder (${label})`,
+                  body: `${it.title}: ${fmtMoney(it.amount)} due ${label}.`,
+                  data: { vsTag: tag },
+                },
+                trigger: {
+                  type: Notifications.SchedulableTriggerInputTypes.DATE,
+                  date: fire,
+                },
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore notification scheduling errors
+      }
+    })();
+  }, [user, dailyAlertOn, bills, emis, month, year]);
 
   if (restoring) {
     return (
@@ -702,6 +760,27 @@ export default function App() {
                       }
                     >
                       <Text style={styles.secondaryBtnText}>CSV</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.secondaryBtn}
+                      onPress={async () => {
+                        try {
+                          const rows = filteredTxs
+                            .slice(0, 150)
+                            .map(
+                              (tx) =>
+                                `<tr><td>${new Date(tx.tx_date).toISOString().slice(0, 10)}</td><td>${tx.type}</td><td>${tx.category_name || '—'}</td><td>${tx.notes || '—'}</td><td style="text-align:right">${tx.type === 'income' ? '+' : '-'}${fmtMoney(tx.amount)}</td></tr>`
+                            )
+                            .join('');
+                          const html = `<html><body style="font-family:sans-serif;padding:24px;color:#111827"><h2>VaravuSelavu Financial Statement</h2><p>${user.full_name || user.email} · ${new Date().toLocaleDateString('en-IN')}</p>${dashboard ? `<p><b>Net Worth:</b> ${fmtMoney(dashboard.net_worth)} | <b>Income:</b> ${fmtMoney(dashboard.monthly_income)} | <b>Expenses:</b> ${fmtMoney(dashboard.monthly_expense)}</p>` : ''}<table style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Category</th><th align="left">Notes</th><th align="right">Amount</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+                          const { uri } = await Print.printToFileAsync({ html });
+                          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Save VaravuSelavu PDF' });
+                        } catch (e: unknown) {
+                          Alert.alert('PDF Export Error', e instanceof Error ? e.message : 'Unable to create PDF');
+                        }
+                      }}
+                    >
+                      <Text style={styles.secondaryBtnText}>PDF</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -1154,10 +1233,64 @@ export default function App() {
 
                 <View style={[styles.rowBetween, { marginTop: 14 }]}>
                   <Text style={styles.sectionTitle}>{t('Bills & EMIs', 'பில்கள் & EMI')}</Text>
-                  <Pressable style={styles.secondaryBtn} onPress={() => setShowBillModal(true)}>
-                    <Text style={styles.secondaryBtnText}>{t('+ Add Bill', '+ பில் சேர்க்க')}</Text>
-                  </Pressable>
+                  <View style={styles.actionRow}>
+                    <Pressable style={styles.secondaryBtn} onPress={() => setShowEmiModal(true)}>
+                      <Text style={styles.secondaryBtnText}>{t('+ Add EMI', '+ EMI சேர்க்க')}</Text>
+                    </Pressable>
+                    <Pressable style={styles.secondaryBtn} onPress={() => setShowBillModal(true)}>
+                      <Text style={styles.secondaryBtnText}>{t('+ Add Bill', '+ பில் சேர்க்க')}</Text>
+                    </Pressable>
+                  </View>
                 </View>
+
+                {emis.map((emi) => {
+                  const left = Math.max(0, emi.months_total - emi.months_paid);
+                  const pct = emi.months_total > 0 ? Math.min(100, Math.round((emi.months_paid / emi.months_total) * 100)) : 0;
+                  return (
+                    <View key={emi.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.cardTitle}>{emi.loan_name} (EMI)</Text>
+                          <Text style={styles.muted}>
+                            {emi.months_paid}/{emi.months_total} paid · {fmtMoney(left * Number(emi.monthly_amount))} left
+                            {left > 0 ? ` · Next ${emi.next_due_date}` : ''}
+                          </Text>
+                        </View>
+                        <Text style={[styles.statVal, { fontSize: 16 }]}>{fmtMoney(emi.monthly_amount)}</Text>
+                      </View>
+                      <View style={styles.progressTrack}>
+                        <View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: '#10D99B' }]} />
+                      </View>
+                      <View style={[styles.actionRow, { marginTop: 10 }]}>
+                        {left > 0 ? (
+                          <Pressable
+                            style={styles.primaryBtn}
+                            onPress={async () => {
+                              await api.payEmi(emi.id, emi.payment_method_id || accounts[0]?.id || null);
+                              await loadAll();
+                              showToast(`Paid ${emi.loan_name} EMI`);
+                            }}
+                          >
+                            <Text style={styles.primaryBtnText}>Pay This Month</Text>
+                          </Pressable>
+                        ) : (
+                          <View style={[styles.secondaryBtn, { borderColor: '#10b981' }]}>
+                            <Text style={[styles.secondaryBtnText, { color: '#10b981' }]}>Completed</Text>
+                          </View>
+                        )}
+                        <Pressable
+                          style={styles.dangerBtn}
+                          onPress={async () => {
+                            await api.deleteEmi(emi.id);
+                            await loadAll();
+                          }}
+                        >
+                          <Text style={styles.dangerBtnText}>Delete</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })}
 
                 {bills.length === 0 ? (
                   <View style={styles.card}>
@@ -1636,6 +1769,18 @@ export default function App() {
             onSaved={async () => {
               setShowBillModal(false);
               await loadAll();
+            }}
+          />
+        )}
+
+        {showEmiModal && (
+          <AddEmiModal
+            accounts={accounts}
+            onClose={() => setShowEmiModal(false)}
+            onSaved={async () => {
+              setShowEmiModal(false);
+              await loadAll();
+              showToast('EMI saved');
             }}
           />
         )}
@@ -3550,6 +3695,118 @@ function MobileGuideModal({ onClose }: { onClose: () => void }) {
               ))}
             </View>
           </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function AddEmiModal({
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [loanName, setLoanName] = useState('');
+  const [monthlyAmount, setMonthlyAmount] = useState('');
+  const [monthsTotal, setMonthsTotal] = useState('12');
+  const [monthsPaid, setMonthsPaid] = useState('0');
+  const [nextDueDate, setNextDueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [accId, setAccId] = useState(accounts[0]?.id || '');
+
+  return (
+    <Modal visible animationType="slide" transparent>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalBox}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionTitle}>Add Loan EMI</Text>
+            <Pressable style={styles.secondaryBtn} onPress={onClose}>
+              <Text style={styles.secondaryBtnText}>Close</Text>
+            </Pressable>
+          </View>
+          <View style={{ gap: 10, marginTop: 10 }}>
+            <TextInput
+              style={styles.input}
+              placeholder="Loan name (e.g. Bike EMI)"
+              placeholderTextColor="#64748b"
+              value={loanName}
+              onChangeText={setLoanName}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Monthly EMI amount (₹)"
+              placeholderTextColor="#64748b"
+              keyboardType="numeric"
+              value={monthlyAmount}
+              onChangeText={setMonthlyAmount}
+            />
+            <View style={styles.twoCol}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Total months"
+                placeholderTextColor="#64748b"
+                keyboardType="numeric"
+                value={monthsTotal}
+                onChangeText={setMonthsTotal}
+              />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Months paid"
+                placeholderTextColor="#64748b"
+                keyboardType="numeric"
+                value={monthsPaid}
+                onChangeText={setMonthsPaid}
+              />
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Next due date (YYYY-MM-DD)"
+              placeholderTextColor="#64748b"
+              value={nextDueDate}
+              onChangeText={setNextDueDate}
+            />
+            {accounts.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {accounts.map((a) => (
+                    <Pressable
+                      key={a.id}
+                      style={[styles.pill, accId === a.id && styles.pillActive]}
+                      onPress={() => setAccId(a.id)}
+                    >
+                      <Text style={[styles.pillText, accId === a.id && styles.pillTextActive]}>{a.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+            )}
+            <Pressable
+              style={[styles.primaryBtn, { alignItems: 'center', marginTop: 6 }]}
+              onPress={async () => {
+                const amt = Number(monthlyAmount);
+                const tot = Number(monthsTotal);
+                const paid = Number(monthsPaid) || 0;
+                if (!loanName.trim() || !(amt > 0) || !(tot >= 1)) {
+                  Alert.alert('Invalid EMI', 'Enter a loan name, EMI amount, and total months.');
+                  return;
+                }
+                await api.createEmi({
+                  loan_name: loanName.trim(),
+                  monthly_amount: amt,
+                  months_total: tot,
+                  months_paid: paid,
+                  next_due_date: nextDueDate,
+                  payment_method_id: accId || null,
+                });
+                await onSaved();
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Save EMI</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
