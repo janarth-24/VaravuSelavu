@@ -16,6 +16,8 @@ import {
   PiggyBank,
   Plus,
   RefreshCw,
+  Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
   TrendingUp,
@@ -136,6 +138,7 @@ export default function App() {
   const [emis, setEmis] = useState<EmiItem[]>([]);
   const [showEmiModal, setShowEmiModal] = useState(false);
   const [showChangePwModal, setShowChangePwModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [budgetAlertPct, setBudgetAlertPct] = useState<number>(() => {
     const raw = Number(localStorage.getItem('vs_budget_alert_pct_v1') || '80');
     return Number.isFinite(raw) && raw >= 10 && raw <= 100 ? raw : 80;
@@ -271,19 +274,46 @@ export default function App() {
     <>
       <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand">
-          <img
-            src="/favicon.png"
-            alt="VaravuSelavu logo"
-            style={{ width: 40, height: 40, borderRadius: 10, objectFit: 'cover' }}
-          />
-          <div>
-            <h1>VaravuSelavu</h1>
-            <p>வரவு செலவு · Wealth</p>
+        <div className="sidebar-top-row">
+          <div className="brand">
+            <img
+              src="/favicon.png"
+              alt="VaravuSelavu logo"
+              style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover' }}
+            />
+            <div>
+              <h1>VaravuSelavu</h1>
+              <p>வரவு செலவு · Wealth</p>
+            </div>
+          </div>
+          <div className="mobile-quick-actions">
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => setShowTxModal(true)}
+              aria-label="New transaction"
+            >
+              <Plus size={15} /> Add
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setHideBalances((v) => !v)}
+              aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+              title={hideBalances ? 'Show balances' : 'Hide balances'}
+            >
+              {hideBalances ? <Eye size={15} /> : <EyeOff size={15} />}
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowSettingsModal(true)}
+              aria-label="Account and settings"
+              title="Account & Settings"
+            >
+              <Settings size={15} />
+            </button>
           </div>
         </div>
 
-        <nav className="nav-list">
+        <nav className="nav-list" aria-label="Main navigation">
           <button className={`nav-btn ${page === 'dashboard' ? 'active' : ''}`} onClick={() => setPage('dashboard')}>
             <LayoutDashboard size={18} /> Dashboard
           </button>
@@ -307,72 +337,48 @@ export default function App() {
           </button>
         </nav>
 
-        <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-          <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: 2 }}>
-            {user.full_name || user.email}
-          </div>
-          <div style={{ fontSize: '0.74rem', color: 'var(--muted)', marginBottom: 10, wordBreak: 'break-all' }}>
-            {user.email}
-          </div>
-          <div className="sidebar-actions-grid">
+        <div className="sidebar-footer">
+          <div className="profile-chip">
+            <div className="profile-avatar">
+              {(user.full_name || user.email || 'V').charAt(0).toUpperCase()}
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user.full_name || user.email}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user.email}
+              </div>
+            </div>
             <button
               className="btn btn-secondary btn-sm"
-              style={{ fontSize: '0.74rem' }}
-              onClick={() => setShowGuideModal(true)}
-            >
-              <HelpCircle size={13} /> Guide
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ fontSize: '0.74rem' }}
+              style={{ padding: '6px 8px' }}
               onClick={() => setHideBalances((v) => !v)}
+              title={hideBalances ? 'Show Balances' : 'Hide Balances'}
+              aria-label={hideBalances ? 'Show Balances' : 'Hide Balances'}
             >
-              {hideBalances ? <Eye size={13} /> : <EyeOff size={13} />}
-              {hideBalances ? 'Show ₹' : 'Hide ₹'}
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ fontSize: '0.74rem' }}
-              onClick={() =>
-                downloadCsv('/auth/backup', 'varavuselavu-online-backup.json')
-                  .then(() => showToast('Online backup downloaded'))
-                  .catch((e) => setError(e instanceof Error ? e.message : 'Backup failed'))
-              }
-            >
-              <Download size={13} /> Backup
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ fontSize: '0.74rem' }}
-              onClick={() => setShowChangePwModal(true)}
-            >
-              Password
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ fontSize: '0.74rem' }}
-              onClick={() => setShowPrivacyModal(true)}
-            >
-              Privacy
-            </button>
-            <button
-              className="btn btn-danger btn-sm"
-              style={{ fontSize: '0.74rem' }}
-              onClick={() => setShowDeleteAccountModal(true)}
-            >
-              Delete
+              {hideBalances ? <Eye size={14} /> : <EyeOff size={14} />}
             </button>
           </div>
-          <button
-            className="btn btn-secondary btn-sm"
-            style={{ width: '100%' }}
-            onClick={() => {
-              api.logout();
-              setUser(null);
-            }}
-          >
-            <LogOut size={14} /> Sign Out
-          </button>
+          <div className="sidebar-actions-grid" style={{ marginBottom: 0 }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.78rem' }}
+              onClick={() => setShowSettingsModal(true)}
+            >
+              <Settings size={14} /> Settings
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.78rem' }}
+              onClick={() => {
+                api.logout();
+                setUser(null);
+              }}
+            >
+              <LogOut size={14} /> Sign Out
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1701,6 +1707,41 @@ export default function App() {
             setShowChangePwModal(false);
             showToast('Password updated');
           }}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal
+          user={user}
+          hideBalances={hideBalances}
+          onToggleHide={() => setHideBalances((v) => !v)}
+          onOpenGuide={() => {
+            setShowSettingsModal(false);
+            setShowGuideModal(true);
+          }}
+          onDownloadBackup={() => {
+            downloadCsv('/auth/backup', 'varavuselavu-online-backup.json')
+              .then(() => showToast('Online backup downloaded'))
+              .catch((e) => setError(e instanceof Error ? e.message : 'Backup failed'));
+          }}
+          onOpenChangePassword={() => {
+            setShowSettingsModal(false);
+            setShowChangePwModal(true);
+          }}
+          onOpenPrivacy={() => {
+            setShowSettingsModal(false);
+            setShowPrivacyModal(true);
+          }}
+          onOpenDeleteAccount={() => {
+            setShowSettingsModal(false);
+            setShowDeleteAccountModal(true);
+          }}
+          onSignOut={() => {
+            setShowSettingsModal(false);
+            api.logout();
+            setUser(null);
+          }}
+          onClose={() => setShowSettingsModal(false)}
         />
       )}
 
@@ -3832,6 +3873,100 @@ function ChangePasswordModal({ onClose, onSaved }: { onClose: () => void; onSave
             <button className="btn btn-primary" disabled={busy}>{busy ? 'Updating...' : 'Update Password'}</button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+function SettingsModal({
+  user,
+  hideBalances,
+  onToggleHide,
+  onOpenGuide,
+  onDownloadBackup,
+  onOpenChangePassword,
+  onOpenPrivacy,
+  onOpenDeleteAccount,
+  onSignOut,
+  onClose,
+}: {
+  user: AuthUser;
+  hideBalances: boolean;
+  onToggleHide: () => void;
+  onOpenGuide: () => void;
+  onDownloadBackup: () => void;
+  onOpenChangePassword: () => void;
+  onOpenPrivacy: () => void;
+  onOpenDeleteAccount: () => void;
+  onSignOut: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="profile-avatar">
+              {(user.full_name || user.email || 'V').charAt(0).toUpperCase()}
+            </div>
+            <div>
+              <h3 style={{ fontSize: '1.05rem' }}>{user.full_name || 'Account'}</h3>
+              <p className="page-subtitle" style={{ marginTop: 0 }}>{user.email}</p>
+            </div>
+          </div>
+          <button className="btn btn-secondary btn-sm" onClick={onClose} aria-label="Close settings">
+            <X size={15} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="settings-section">
+            <div className="settings-section-title">Preferences &amp; Help</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={onToggleHide}>
+                {hideBalances ? <Eye size={14} /> : <EyeOff size={14} />}
+                {hideBalances ? 'Show Balances' : 'Hide Balances'}
+              </button>
+              <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={onOpenGuide}>
+                <HelpCircle size={14} /> How It Works
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <div className="settings-section-title">Online Cloud Backup</div>
+            <p className="page-subtitle" style={{ marginTop: 0 }}>
+              Download a full JSON backup of your synced accounts, transactions, budgets, investments, EMIs, and savings challenges.
+            </p>
+            <button className="btn btn-primary btn-sm" onClick={onDownloadBackup}>
+              <Download size={14} /> Download Online Backup (.json)
+            </button>
+          </div>
+
+          <div className="settings-section">
+            <div className="settings-section-title">Security &amp; Legal</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={onOpenChangePassword}>
+                <ShieldCheck size={14} /> Change Password
+              </button>
+              <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={onOpenPrivacy}>
+                Privacy Policy
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-section" style={{ borderColor: 'rgba(255, 92, 122, 0.25)' }}>
+            <div className="settings-section-title" style={{ color: 'var(--expense)' }}>Account Actions</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={onSignOut}>
+                <LogOut size={14} /> Sign Out
+              </button>
+              <button className="btn btn-danger btn-sm" style={{ flex: 1 }} onClick={onOpenDeleteAccount}>
+                <Trash2 size={14} /> Delete Account
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
