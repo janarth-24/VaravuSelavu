@@ -594,9 +594,10 @@ export const api = {
     try {
       const rawCfg = await AsyncStorage.getItem(CLOUD_CFG_KEY);
       if (rawCfg) {
-        const cfg = JSON.parse(rawCfg) as CloudSyncConfig & { token?: string; apiBase?: string };
-        if (cfg?.token && cfg?.apiBase) {
-          await fetch(`${cfg.apiBase}/auth/me`, {
+        const cfg = JSON.parse(rawCfg) as CloudSyncConfig;
+        const base = (cfg?.apiUrl || DEFAULT_CLOUD_URL).replace(/\/+$/, '');
+        if (cfg?.token) {
+          await fetch(`${base}/api/v1/auth/me`, {
             method: 'DELETE',
             headers: { Authorization: `Bearer ${cfg.token}` },
           });

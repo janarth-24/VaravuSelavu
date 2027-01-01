@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -3719,8 +3720,9 @@ function AddEmiModal({
 
   return (
     <Modal visible animationType="slide" transparent>
-      <View style={styles.modalOverlay}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
         <View style={styles.modalBox}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.rowBetween}>
             <Text style={styles.sectionTitle}>Add Loan EMI</Text>
             <Pressable style={styles.secondaryBtn} onPress={onClose}>
@@ -3807,8 +3809,9 @@ function AddEmiModal({
               <Text style={styles.primaryBtnText}>Save EMI</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -3914,7 +3917,7 @@ const styles = StyleSheet.create({
   errorBanner: { backgroundColor: 'rgba(255, 92, 122, 0.18)', padding: 12, marginHorizontal: 16, marginTop: 10, borderRadius: 12 },
   errorText: { color: '#FDA4AF', fontSize: 13 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.8)', justifyContent: 'center', padding: 18 },
-  modalBox: { backgroundColor: '#0F172A', borderRadius: 20, padding: 20, borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.24)' },
+  modalBox: { backgroundColor: '#0F172A', borderRadius: 20, padding: 20, maxHeight: '88%', borderWidth: 1, borderColor: 'rgba(148, 163, 184, 0.24)' },
   input: {
     backgroundColor: '#070B14',
     borderWidth: 1,

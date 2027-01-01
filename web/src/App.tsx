@@ -314,53 +314,64 @@ export default function App() {
           <div style={{ fontSize: '0.74rem', color: 'var(--muted)', marginBottom: 10, wordBreak: 'break-all' }}>
             {user.email}
           </div>
+          <div className="sidebar-actions-grid">
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() => setShowGuideModal(true)}
+            >
+              <HelpCircle size={13} /> Guide
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() => setHideBalances((v) => !v)}
+            >
+              {hideBalances ? <Eye size={13} /> : <EyeOff size={13} />}
+              {hideBalances ? 'Show ₹' : 'Hide ₹'}
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() =>
+                downloadCsv('/auth/backup', 'varavuselavu-online-backup.json')
+                  .then(() => showToast('Online backup downloaded'))
+                  .catch((e) => setError(e instanceof Error ? e.message : 'Backup failed'))
+              }
+            >
+              <Download size={13} /> Backup
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() => setShowChangePwModal(true)}
+            >
+              Password
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() => setShowPrivacyModal(true)}
+            >
+              Privacy
+            </button>
+            <button
+              className="btn btn-danger btn-sm"
+              style={{ fontSize: '0.74rem' }}
+              onClick={() => setShowDeleteAccountModal(true)}
+            >
+              Delete
+            </button>
+          </div>
           <button
             className="btn btn-secondary btn-sm"
-            style={{ width: '100%', marginBottom: 8 }}
-            onClick={() => setShowGuideModal(true)}
-          >
-            <HelpCircle size={14} /> How It Works (Guide)
-          </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            style={{ width: '100%', marginBottom: 8 }}
-            onClick={() => setHideBalances((v) => !v)}
-          >
-            {hideBalances ? <Eye size={14} /> : <EyeOff size={14} />}
-            {hideBalances ? 'Show Balances' : 'Hide Balances'}
-          </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            style={{ width: '100%', marginBottom: 8 }}
+            style={{ width: '100%' }}
             onClick={() => {
               api.logout();
               setUser(null);
             }}
           >
             <LogOut size={14} /> Sign Out
-          </button>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ flex: 1, fontSize: '0.74rem' }}
-              onClick={() => setShowChangePwModal(true)}
-            >
-              Change Password
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ flex: 1, fontSize: '0.74rem' }}
-              onClick={() => setShowPrivacyModal(true)}
-            >
-              Privacy Policy
-            </button>
-          </div>
-          <button
-            className="btn btn-danger btn-sm"
-            style={{ width: '100%', fontSize: '0.74rem' }}
-            onClick={() => setShowDeleteAccountModal(true)}
-          >
-            Delete Account
           </button>
         </div>
       </aside>

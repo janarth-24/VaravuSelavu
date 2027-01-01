@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -5,7 +6,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth import create_access_token, get_current_user, hash_password, verify_password
 from cache import cache_invalidate_prefix
 from database import get_db
-from models import User
+from models import (
+    BillReminder,
+    Budget,
+    Category,
+    Debt,
+    EmiTracker,
+    FinancialHabit,
+    Investment,
+    PaymentMethod,
+    SavingsChallenge,
+    SavingsGoal,
+    SavingsRecord,
+    Transaction,
+    User,
+)
 from schemas import PasswordChangeRequest, TokenOut, UserLogin, UserOut, UserRegister
 from seed import seed_user_defaults
 
@@ -73,3 +88,53 @@ async def delete_my_account(
     await db.commit()
     cache_invalidate_prefix(f"dash:{uid}:")
     cache_invalidate_prefix(f"shub:{uid}:")
+
+
+@router.get("/backup")
+async def export_online_backup(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    def _ser(rows):
+        out = []
+        for r in rows:
+            d = {}
+            for col in r.__table__.columns:
+                val = getattr(r, col.name)
+                if val is not None and not isinstance(val, (str, int, float, bool)):
+                    val = str(val)
+                d[col.name] = val
+            out.append(d)
+        return out
+
+    accs = (await db.execute(select(PaymentMethod).where(PaymentMethod.user_id == user.id))).scalars().all()
+    cats = (await db.execute(select(Category).where(Category.user_id == user.id))).scalars().all()
+    txs = (await db.execute(select(Transaction).where(Transaction.user_id == user.id))).scalars().all()
+    bdgs = (await db.execute(select(Budget).where(Budget.user_id == user.id))).scalars().all()
+    invs = (await db.execute(select(Investment).where(Investment.user_id == user.id))).scalars().all()
+    bills = (await db.execute(select(BillReminder).where(BillReminder.user_id == user.id))).scalars().all()
+    goals = (await db.execute(select(SavingsGoal).where(SavingsGoal.user_id == user.id))).scalars().all()
+    debts = (await db.execute(select(Debt).where(Debt.user_id == user.id))).scalars().all()
+    emis = (await db.execute(select(EmiTracker).where(EmiTracker.user_id == user.id))).scalars().all()
+    chs = (await db.execute(select(SavingsChallenge).where(SavingsChallenge.user_id == user.id))).scalars().all()
+    recs = (await db.execute(select(SavingsRecord).where(SavingsRecord.user_id == user.id))).scalars().all()
+    habits = (await db.execute(select(FinancialHabit).where(FinancialHabit.user_id == user.id))).scalars().all()
+
+    return {
+        "app": "VaravuSelavu",
+        "version": "1.1.0",
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "user": {"id": str(user.id), "email": user.email, "full_name": user.full_name},
+        "accounts": _ser(accs),
+        "categories": _ser(cats),
+        "transactions": _ser(txs),
+        "budgets": _ser(bdgs),
+        "investments": _ser(invs),
+        "bills": _ser(bills),
+        "goals": _ser(goals),
+        "debts": _ser(debts),
+        "emis": _ser(emis),
+        "savings_challenges": _ser(chs),
+        "savings_records": _ser(recs),
+        "financial_habits": _ser(habits),
+    }

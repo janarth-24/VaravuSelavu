@@ -431,11 +431,9 @@ tr:last-child td { border-bottom: none; }
   .sidebar {
     width: 100%;
     height: auto;
-    position: sticky;
-    top: 0;
-    z-index: 30;
+    position: static;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     padding: 12px 14px;
     border-right: none;
     border-bottom: 1px solid var(--border);
@@ -466,6 +464,13 @@ tr:last-child td { border-bottom: none; }
   .modal-backdrop { padding: 10px; }
   .modal { padding: 16px; border-radius: 16px; max-height: 92vh; }
   th, td { padding: 10px 8px; font-size: 0.8rem; }
+}
+
+.sidebar-actions-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 #print-report { display: none; }
