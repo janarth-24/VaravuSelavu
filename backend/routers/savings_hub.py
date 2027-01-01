@@ -17,6 +17,7 @@ from database import get_db
 from models import (
     FinancialHabit,
     HabitLog,
+    PaymentMethod,
     SavingsChallenge,
     SavingsGoal,
     SavingsRecord,
@@ -522,7 +523,7 @@ async def confirm_challenge_slot(
     if ch.saved_amount >= Decimal(ch.target_amount or 0) and Decimal(ch.target_amount or 0) > 0:
         ch.status = "completed"
 
-    # Optional goal link (note: NEVER modifies actual PaymentMethod bank balance)
+    # Optional goal link (self-reported by default unless user explicitly selects a PaymentMethod)
     if linked_goal_id:
         goal = (
             await db.execute(select(SavingsGoal).where(SavingsGoal.id == linked_goal_id, SavingsGoal.user_id == user.id))
@@ -530,9 +531,31 @@ async def confirm_challenge_slot(
         if goal:
             goal.current_amount = Decimal(goal.current_amount or 0) + Decimal(payload.amount)
 
+    if payload.payment_method_id:
+        acc = (
+            await db.execute(
+                select(PaymentMethod).where(PaymentMethod.id == payload.payment_method_id, PaymentMethod.user_id == user.id)
+            )
+        ).scalar_one_or_none()
+        if not acc:
+            raise HTTPException(status_code=404, detail="Selected payment account not found")
+        acc.balance = Decimal(acc.balance) - Decimal(payload.amount)
+        db.add(
+            Transaction(
+                user_id=user.id,
+                amount=Decimal(payload.amount),
+                type="expense",
+                payment_method_id=acc.id,
+                tx_date=payload.saved_date or now,
+                notes=payload.notes or f"Savings Hub: {ch.title}",
+            )
+        )
+
     await db.commit()
     await db.refresh(ch)
     cache_invalidate_prefix(f"shub:{user.id}:")
+    if payload.payment_method_id:
+        cache_invalidate_prefix(f"dash:{user.id}:")
     slots = list(existing_slots) + ([payload.slot_index] if payload.slot_index is not None else [])
     return _serialize_challenge(ch, slots)
 

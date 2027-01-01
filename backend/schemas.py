@@ -425,6 +425,7 @@ class ConfirmSavingsSlotRequest(BaseModel):
     slot_index: Optional[int] = Field(default=None, ge=1, le=365)
     amount: Decimal = Field(..., gt=0)
     goal_id: Optional[UUID] = None
+    payment_method_id: Optional[UUID] = None
     saved_date: Optional[datetime] = None
     notes: Optional[str] = None
 

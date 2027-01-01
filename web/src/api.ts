@@ -313,7 +313,7 @@ export const api = {
   deleteSavingsChallenge: (id: string) => request<void>(`/savings-hub/challenges/${id}`, { method: 'DELETE' }),
   confirmSavingsSlot: (
     challengeId: string,
-    data: { slot_index?: number | null; amount: number; goal_id?: string | null; notes?: string }
+    data: { slot_index?: number | null; amount: number; goal_id?: string | null; payment_method_id?: string | null; notes?: string }
   ) => request<SavingsChallenge>(`/savings-hub/challenges/${challengeId}/confirm-slot`, { method: 'POST', body: JSON.stringify(data) }),
   listSavingsRecords: () => request<SavingsRecord[]>('/savings-hub/records'),
   listHabits: () => request<FinancialHabit[]>('/savings-hub/habits'),

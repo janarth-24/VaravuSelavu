@@ -2136,7 +2136,7 @@ export const api = {
 
   confirmSavingsSlot: async (
     challengeId: string,
-    data: { slot_index?: number | null; amount: number; goal_id?: string | null; notes?: string }
+    data: { slot_index?: number | null; amount: number; goal_id?: string | null; payment_method_id?: string | null; notes?: string }
   ): Promise<void> => {
     const userId = requireUserId();
     const hub = await loadHubDB(userId);
@@ -2165,6 +2165,30 @@ export const api = {
     ch.saved_amount += data.amount;
     if (ch.saved_amount >= ch.target_amount && ch.target_amount > 0) ch.status = 'completed';
     await saveHubDB(hub);
+
+    if (data.goal_id || data.payment_method_id) {
+      const db = await loadDB();
+      if (data.goal_id) {
+        const g = db.goals.find((x) => x.id === data.goal_id && x.user_id === userId);
+        if (g) g.current_amount += data.amount;
+      }
+      if (data.payment_method_id) {
+        const acc = db.accounts.find((a) => a.id === data.payment_method_id && a.user_id === userId);
+        if (acc) {
+          acc.balance -= data.amount;
+          db.transactions.push({
+            id: uid(),
+            user_id: userId,
+            amount: data.amount,
+            type: 'expense',
+            payment_method_id: acc.id,
+            tx_date: nowIso,
+            notes: data.notes || `Savings Hub: ${ch.title}`,
+          });
+        }
+      }
+      await saveDB(db);
+    }
 
     // Optional Goal association (NEVER modifies actual PaymentMethod bank balance)
     if (data.goal_id) {

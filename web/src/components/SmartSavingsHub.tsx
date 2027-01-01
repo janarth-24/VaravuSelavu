@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { API_BASE, api, fmtMoney, getStoredToken } from '../api';
 import type {
+  Account,
   ChallengeMode,
   FinancialHabit,
   Period,
@@ -66,6 +67,7 @@ export function SmartSavingsHub({
   const [challenges, setChallenges] = useState<SavingsChallenge[]>([]);
   const [habits, setHabits] = useState<FinancialHabit[]>([]);
   const [records, setRecords] = useState<SavingsRecord[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notifCfg, setNotifCfg] = useState(() => {
@@ -83,16 +85,18 @@ export function SmartSavingsHub({
     setLoading(true);
     setError(null);
     try {
-      const [sum, chs, hbs, recs] = await Promise.all([
+      const [sum, chs, hbs, recs, accs] = await Promise.all([
         api.getSavingsSummary(period),
         api.listSavingsChallenges(),
         api.listHabits(),
         api.listSavingsRecords(),
+        api.listAccounts(),
       ]);
       setSummary(sum);
       setChallenges(chs);
       setHabits(hbs);
       setRecords(recs);
+      setAccounts(accs);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unable to load Smart Savings Hub');
     } finally {
@@ -326,6 +330,7 @@ export function SmartSavingsHub({
         <DigitalSavingsBoxSection
           challenges={challenges.filter((c) => c.challenge_type === 'digital_box')}
           goals={goals}
+          accounts={accounts}
           recommendedDaily={summary?.recommendation.suggested_daily || '100'}
           onRefresh={loadHub}
           onGoalsChanged={onGoalsChanged}
@@ -339,6 +344,7 @@ export function SmartSavingsHub({
           rulesText="Original Formula: 365 × 366 / 2 = ₹66,795. Pick one amount per day (Fixed, Flexible, or Custom mode). Supports missed-day recovery and pause/resume."
           challenges={challenges.filter((c) => c.challenge_type === '365_day')}
           goals={goals}
+          accounts={accounts}
           onRefresh={loadHub}
           onGoalsChanged={onGoalsChanged}
         />
@@ -351,6 +357,7 @@ export function SmartSavingsHub({
           rulesText="Original: 100 boxes from ₹20 to ₹2,000 (step ₹20) = ₹1,01,000. Select 2 boxes per week—or create a beginner-friendly custom denomination grid."
           challenges={challenges.filter((c) => c.challenge_type === '100_box')}
           goals={goals}
+          accounts={accounts}
           onRefresh={loadHub}
           onGoalsChanged={onGoalsChanged}
         />
@@ -363,6 +370,7 @@ export function SmartSavingsHub({
           rulesText="Beginner-friendly 100-day grid! Configure your daily denomination (e.g. ₹20, ₹50, ₹100) and target is calculated dynamically from your configuration."
           challenges={challenges.filter((c) => c.challenge_type === '100_day')}
           goals={goals}
+          accounts={accounts}
           onRefresh={loadHub}
           onGoalsChanged={onGoalsChanged}
         />
@@ -478,12 +486,14 @@ export function SmartSavingsHub({
 function DigitalSavingsBoxSection({
   challenges,
   goals,
+  accounts,
   recommendedDaily,
   onRefresh,
   onGoalsChanged,
 }: {
   challenges: SavingsChallenge[];
   goals: SavingsGoal[];
+  accounts: Account[];
   recommendedDaily: string;
   onRefresh: () => Promise<void>;
   onGoalsChanged: () => Promise<void>;
@@ -494,6 +504,7 @@ function DigitalSavingsBoxSection({
   const [targetAmt, setTargetAmt] = useState('5000');
   const [pendingAmount, setPendingAmount] = useState<number | null>(null);
   const [selectedGoalId, setSelectedGoalId] = useState('');
+  const [selectedAccountId, setSelectedAccountId] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function createBox() {
@@ -530,6 +541,7 @@ function DigitalSavingsBoxSection({
         slot_index: nextSlot,
         amount: pendingAmount,
         goal_id: selectedGoalId || null,
+        payment_method_id: selectedAccountId || null,
         notes: `Digital Savings Box #${nextSlot}`,
       });
       setPendingAmount(null);
@@ -599,14 +611,25 @@ function DigitalSavingsBoxSection({
               <div style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: 8 }}>
                 Selected Amount: <span className="text-income">{fmtMoney(pendingAmount)}</span>
               </div>
-              <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
-                <label>Link to Goal (optional)</label>
-                <select value={selectedGoalId} onChange={(e) => setSelectedGoalId(e.target.value)}>
-                  <option value="">None</option>
-                  {goals.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
+              <div className="form-grid" style={{ maxWidth: 560, marginBottom: 10 }}>
+                <div className="field">
+                  <label>Link to Goal (optional)</label>
+                  <select value={selectedGoalId} onChange={(e) => setSelectedGoalId(e.target.value)}>
+                    <option value="">None</option>
+                    {goals.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Deduct from Account &amp; Log in Cashflow (optional)</label>
+                  <select value={selectedAccountId} onChange={(e) => setSelectedAccountId(e.target.value)}>
+                    <option value="">None (Self-reported only)</option>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name} ({fmtMoney(a.balance)})</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button className="btn btn-primary btn-sm" onClick={confirmSave} disabled={busy}>
@@ -653,6 +676,7 @@ function ChallengeGridSection({
   rulesText,
   challenges,
   goals,
+  accounts,
   onRefresh,
   onGoalsChanged,
 }: {
@@ -661,6 +685,7 @@ function ChallengeGridSection({
   rulesText: string;
   challenges: SavingsChallenge[];
   goals: SavingsGoal[];
+  accounts: Account[];
   onRefresh: () => Promise<void>;
   onGoalsChanged: () => Promise<void>;
 }) {
@@ -672,6 +697,7 @@ function ChallengeGridSection({
   const [confirmSlot, setConfirmSlot] = useState<{ slot: number; amount: number } | null>(null);
   const [customSlotAmt, setCustomSlotAmt] = useState('');
   const [goalId, setGoalId] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [busy, setBusy] = useState(false);
 
   const totalSlots = Number(ch?.config?.total_slots || (challengeType === '365_day' ? 365 : 100));
@@ -711,6 +737,7 @@ function ChallengeGridSection({
         slot_index: confirmSlot.slot,
         amount: amt,
         goal_id: goalId || null,
+        payment_method_id: accountId || null,
         notes: `${ch.title} #${confirmSlot.slot}`,
       });
       setConfirmSlot(null);
@@ -823,6 +850,15 @@ function ChallengeGridSection({
                     <option value="">None</option>
                     {goals.map((g) => (
                       <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Deduct from Account &amp; Log in Cashflow (optional)</label>
+                  <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                    <option value="">None (Self-reported only)</option>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name} ({fmtMoney(a.balance)})</option>
                     ))}
                   </select>
                 </div>

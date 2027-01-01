@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api, fmtMoney } from './api';
-import type { ChallengeMode, FinancialHabit, Period, SavingsChallenge, SavingsGoal, SmartSavingsSummary } from './types';
+import type { Account, ChallengeMode, FinancialHabit, Period, SavingsChallenge, SavingsGoal, SmartSavingsSummary } from './types';
 
 type HubPage = 'overview' | 'digital_box' | '365_day' | '100_box' | '100_day' | 'habits' | 'history';
 
@@ -19,6 +19,8 @@ export function MobileSmartSavingsHub({
   const [summary, setSummary] = useState<SmartSavingsSummary | null>(null);
   const [challenges, setChallenges] = useState<SavingsChallenge[]>([]);
   const [habits, setHabits] = useState<FinancialHabit[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [deductAccId, setDeductAccId] = useState<string>('');
   const [pendingBoxAmt, setPendingBoxAmt] = useState<number | null>(null);
   const [habitTitle, setHabitTitle] = useState('');
   const [customAmt, setCustomAmt] = useState('');
@@ -27,14 +29,16 @@ export function MobileSmartSavingsHub({
   const mask = (v: string | number) => (hideBalances ? '₹••••••' : fmtMoney(v));
 
   const loadHub = useCallback(async () => {
-    const [sum, chs, hbs] = await Promise.all([
+    const [sum, chs, hbs, accs] = await Promise.all([
       api.getSavingsSummary(period),
       api.listSavingsChallenges(),
       api.listHabits(),
+      api.listAccounts(),
     ]);
     setSummary(sum);
     setChallenges(chs);
     setHabits(hbs);
+    setAccounts(accs);
   }, [period]);
 
   useEffect(() => {
@@ -149,12 +153,30 @@ export function MobileSmartSavingsHub({
               {pendingBoxAmt !== null && (
                 <View style={[s.card, { marginTop: 12, borderColor: '#7C5CFF' }]}>
                   <Text style={s.title}>Selected: {fmtMoney(pendingBoxAmt)}</Text>
+                  <Text style={[s.muted, { marginTop: 6, marginBottom: 4 }]}>Deduct from Account (Log in Cashflow):</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Pressable style={[s.pill, deductAccId === '' && s.pillActive]} onPress={() => setDeductAccId('')}>
+                        <Text style={[s.pillText, deductAccId === '' && s.pillTextActive]}>None</Text>
+                      </Pressable>
+                      {accounts.map((a) => (
+                        <Pressable key={a.id} style={[s.pill, deductAccId === a.id && s.pillActive]} onPress={() => setDeductAccId(a.id)}>
+                          <Text style={[s.pillText, deductAccId === a.id && s.pillTextActive]}>{a.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </ScrollView>
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
                     <Pressable
                       style={s.primaryBtn}
                       onPress={async () => {
                         const slot = (box.completed_slots.length ? Math.max(...box.completed_slots) : 0) + 1;
-                        await api.confirmSavingsSlot(box.id, { slot_index: slot, amount: pendingBoxAmt, goal_id: goals[0]?.id || null });
+                        await api.confirmSavingsSlot(box.id, {
+                          slot_index: slot,
+                          amount: pendingBoxAmt,
+                          goal_id: goals[0]?.id || null,
+                          payment_method_id: deductAccId || null,
+                        });
                         setPendingBoxAmt(null);
                         await loadHub();
                         await onGoalsChanged();
@@ -259,6 +281,19 @@ export function MobileSmartSavingsHub({
                     value={customAmt}
                     onChangeText={setCustomAmt}
                   />
+                  <Text style={[s.muted, { marginTop: 8, marginBottom: 4 }]}>Deduct from Account (Log in Cashflow):</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Pressable style={[s.pill, deductAccId === '' && s.pillActive]} onPress={() => setDeductAccId('')}>
+                        <Text style={[s.pillText, deductAccId === '' && s.pillTextActive]}>None</Text>
+                      </Pressable>
+                      {accounts.map((a) => (
+                        <Pressable key={a.id} style={[s.pill, deductAccId === a.id && s.pillActive]} onPress={() => setDeductAccId(a.id)}>
+                          <Text style={[s.pillText, deductAccId === a.id && s.pillTextActive]}>{a.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </ScrollView>
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
                     <Pressable
                       style={s.primaryBtn}
@@ -267,9 +302,11 @@ export function MobileSmartSavingsHub({
                           await api.confirmSavingsSlot(activeChallenge.id, {
                             slot_index: selectedSlot,
                             amount: Number(customAmt || 0),
+                            payment_method_id: deductAccId || null,
                           });
                           setSelectedSlot(null);
                           await loadHub();
+                          await onGoalsChanged();
                         } catch (e: unknown) {
                           Alert.alert('Error', e instanceof Error ? e.message : 'Failed');
                         }
